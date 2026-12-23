@@ -10,6 +10,7 @@ fi
 app="dist/CodePerch.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Demo"
 cp "$executable" "$app/Contents/MacOS/CodePerch"
+cp -R "$(dirname "$executable")/CodePerch_PerchCore.bundle" "$app/Contents/Resources/"
 cp Demo/cart.ts Demo/cartView.tsx "$app/Contents/Resources/Demo/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -20,8 +21,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>CodePerch</string>
 <key>CFBundleIdentifier</key><string>io.github.salmanfariz-26.CodePerch</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>

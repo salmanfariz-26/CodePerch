@@ -32,7 +32,17 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     let dups = Scanner.duplicateBlocks([Source("a.ts", lines), Source("b.ts", "\n" + lines)])
     equal(dups.count, 1)
     equal(dups.first?.line, 2)
-    print("10 local checks passed")
+    try t.testClassifier()
+    print("11 local checks passed")
+  }
+  func testClassifier() throws {
+    let root = try folder()
+    try write("def render(red, blue):\n    return red + blue\nrender(blue, red)", "colors.py", root)
+    try write("function move(start, end) {}\nmove(start, end)", "ok.js", root)
+    let report = try Scanner.scan(root)
+    equal(report.findings.count, 1)
+    equal(report.findings.first?.line, 3)
+    equal(report.findings.first?.fromClassifier, true)
   }
   func folder() throws -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

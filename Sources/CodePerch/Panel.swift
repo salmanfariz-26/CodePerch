@@ -140,7 +140,7 @@ struct PerchView: View {
         "Choose a project. Get a short list of things worth checking as you save, with a line number and a next step."
       ).font(.system(size: 15)).foregroundStyle(Color.fog).lineSpacing(3)
       VStack(alignment: .leading, spacing: 12) {
-        Label("Local checks refresh every 4 seconds", systemImage: "arrow.triangle.2.circlepath")
+        Label("Local checks and ML every 4 seconds", systemImage: "arrow.triangle.2.circlepath")
         Label("Optional AI review with Ollama", systemImage: "sparkles")
         Label("Read-only · no edits or auto-fixes", systemImage: "lock")
       }.foregroundStyle(Color.aqua).padding(.vertical, 10)
@@ -160,7 +160,7 @@ struct PerchView: View {
           "Drag the header to move the panel. Collapse it while you work. The code icon in the menu bar shows or hides it."
         )
         Text(
-          "Checks run on saved source files. They are pattern matches and can be wrong. A finding says nothing about who wrote the code. Also review any AI-generated examples, which may contain errors."
+          "Checks run on saved source files. They use patterns and a small ML model for reversed arguments. Both can be wrong. A finding says nothing about who wrote the code. Also review any AI-generated examples, which may contain errors."
         )
         Text(
           "Limits · 400 files, about 4 MB total, 128 KB per file. Hidden files, links, common build folders and some credential-like text are skipped. Git ignores are not applied. Add relative paths to .perchignore, one per line. No wildcards."
@@ -250,7 +250,7 @@ struct PerchView: View {
       HStack(spacing: 7) {
         Label(n.kind.name, systemImage: n.kind.symbol).foregroundStyle(n.kind.tint)
         Text("·").foregroundStyle(Color.fog)
-        Text(n.fromModel ? "Qwen3 · AI" : "Local check").foregroundStyle(Color.fog)
+        Text(n.fromModel ? "Qwen3 · AI" : (n.fromClassifier ? "Local ML" : "Local check")).foregroundStyle(Color.fog)
         Spacer()
         Text("\((s.visible.firstIndex(of:n) ?? 0)+1) / \(s.visible.count)").monospacedDigit()
           .foregroundStyle(Color.fog)

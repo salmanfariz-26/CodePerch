@@ -25,10 +25,11 @@ public struct Finding: Identifiable, Equatable, Sendable {
   public let title, reason, action, path: String
   public let line: Int
   public let fromModel: Bool
+  public let fromClassifier: Bool
   public var id: String { "\(path):\(line):\(kind.rawValue):\(title)" }
   public init(
     _ kind: Kind, _ title: String, _ reason: String, _ action: String, _ path: String, _ line: Int,
-    ai: Bool = false
+    ai: Bool = false, classifier: Bool = false
   ) {
     self.kind = kind
     self.title = title
@@ -37,6 +38,7 @@ public struct Finding: Identifiable, Equatable, Sendable {
     self.path = path
     self.line = line
     self.fromModel = ai
+    self.fromClassifier = classifier
   }
 }
 public struct Report: Sendable {
@@ -148,7 +150,8 @@ public enum Scanner {
       size += data.count
     }
     result.sources.sort { $0.path < $1.path }
-    result.findings = result.sources.flatMap(inspect) + duplicateBlocks(result.sources)
+    result.findings = try ArgumentModel.inspect(result.sources)
+    result.findings += result.sources.flatMap(inspect) + duplicateBlocks(result.sources)
     return result
   }
 
