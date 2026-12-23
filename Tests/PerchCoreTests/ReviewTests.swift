@@ -1,0 +1,130 @@
+import Foundation
+import PerchCore
+
+func expect(_ ok: @autoclosure () throws -> Bool, line: UInt = #line) rethrows {
+  if try !ok() { fatalError("Check failed at line \(line)") }
+}
+func equal<T: Equatable>(_ a: T, _ b: T, line: UInt = #line) {
+  if a != b { fatalError("Mismatch on line \(line): \(a) vs \(b)") }
+}
+func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
+  do {
+    _ = try value()
+    fatalError("Expected error on line \(line)")
+  } catch {}
+}
+
+@main final class ReviewTests {
+  var temporary = [URL]()
+  static func main() throws {
+    let t = ReviewTests()
+    defer { for folder in t.temporary { try? FileManager.default.removeItem(at: folder) } }
+    t.testLineNumbers()
+    t.testPython()
+    t.testStubAndPerformance()
+    t.testNoNoiseOnOrdinaryCode()
+    try t.testExclusions()
+    try t.testRefreshAfterSave()
+    t.testFocusAndBounds()
+    try t.testAnchoringAndDuplicates()
+    try t.testNoFiles()
+    let lines = (1...7).map { "const value\($0) = calculate(\($0));" }.joined(separator: "\n")
+    let dups = Scanner.duplicateBlocks([Source("a.ts", lines), Source("b.ts", "\n" + lines)])
+    equal(dups.count, 1)
+    equal(dups.first?.line, 2)
+    print("10 local checks passed")
+  }
+  func folder() throws -> URL {
+    let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+    temporary.append(d)
+    return d
+  }
+  func write(_ text: String, _ name: String, _ dir: URL) throws {
+    let p = dir.appendingPathComponent(name)
+    try FileManager.default.createDirectory(
+      at: p.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try text.write(to: p, atomically: true, encoding: .utf8)
+  }
+  func testLineNumbers() {
+    let f = Scanner.inspect(
+      Source("view.tsx", "// catch {}\r\ntry {} catch (e) {\r\n}\r\n<p key={index}>A</p>"))
+    equal(f.map(\.line), [2, 4])
+  }
+  func testPython() {
+    let f = Scanner.inspect(
+      Source("items.py", "def f(b=[]):\n    return sorted(b)[0]\nexcept Exception:\n    pass"))
+    equal(f.map(\.kind), [.issue, .speed, .issue])
+  }
+  func testStubAndPerformance() {
+    let f = Scanner.inspect(
+      Source("app.ts", "throw new Error(\"Not implemented\");\nitems.sort((a,b)=>a-b)[0]"))
+    equal(f.map(\.kind), [.cleanup, .speed])
+  }
+  func testNoNoiseOnOrdinaryCode() {
+    expect(
+      Scanner.inspect(
+        Source(
+          "real.ts",
+          "const sorted = x.sort();\ntry { start() } catch (e) { show(e) }\n// throw new Error(\"Not implemented\")"
+        )
+      ).isEmpty)
+  }
+  func testExclusions() throws {
+    let d = try folder()
+    for path in [
+      "real.js", "secret.ts", "vendor/lib.rs", "node_modules/lib.ts", ".env.py", "src/omit/file.py",
+      "keep/private.py", "photo.png",
+    ] {
+      try write("hello", path, d)
+    }
+    try write("src/omit/\nkeep/private.py\n", ".perchignore", d)
+    try write("const apiKey = 'dummy';", "key.ts", d)
+    try write(String(repeating: "x", count: 130000), "big.ts", d)
+    try FileManager.default.createSymbolicLink(
+      at: d.appendingPathComponent("other.ts"),
+      withDestinationURL: d.appendingPathComponent("real.js"))
+    equal(try Scanner.scan(d).sources.map(\.path), ["real.js"])
+  }
+  func testRefreshAfterSave() throws {
+    let d = try folder()
+    try write("x = min(data)", "x.py", d)
+    let a = try Scanner.scan(d)
+    try write("x = sorted(data)[0]", "x.py", d)
+    let b = try Scanner.scan(d)
+    expect(a.sources != b.sources)
+    equal(b.findings.first?.line, 1)
+    equal(try String(contentsOf: d.appendingPathComponent("x.py")), "x = sorted(data)[0]")
+  }
+  func testFocusAndBounds() {
+    let src = (0...9).map {
+      Source("File\($0).swift", String(repeating: "let first = x.sorted().first\n", count: 170))
+    }
+    let finding = Finding(.speed, "Sort", "", "", "File9.swift", 143)
+    let e = Intelligence.context(src, focus: finding)
+    equal(e.first?.source.path, "File9.swift")
+    expect(e.first!.text.contains("143 | let"))
+    expect(e.count <= 6)
+    expect(e.map { $0.text.utf8.count }.reduce(0, +) <= 9000)
+  }
+  func testAnchoringAndDuplicates() throws {
+    let context = Intelligence.context([Source("real.py", "x = 3\nprint(x)")])
+    let row =
+      #"{"file":1,"line":2,"kind":"issue","quote":"print(x)","title":"Review","reason":"check","action":"verify"}"#
+    let rows = [
+      row, row, row.replacingOccurrences(of: "print(x)", with: "print(y)"),
+      row.replacingOccurrences(of: ":2", with: ":5"),
+      row.replacingOccurrences(of: ":1", with: ":4"),
+    ]
+    let items = try Intelligence.validated(
+      "{\"findings\":[" + rows.joined(separator: ",") + "]}", excerpts: context)
+    equal(items.count, 1)
+    equal(items.first?.line, 2)
+    equal(items.first?.path, "real.py")
+    shouldFail(try Intelligence.validated("not JSON", excerpts: context))
+  }
+  func testNoFiles() throws {
+    try expect(try Scanner.scan(folder()).sources.isEmpty)
+    shouldFail(try Scanner.scan(URL(fileURLWithPath: "/missing-folder-" + UUID().uuidString)))
+  }
+}
