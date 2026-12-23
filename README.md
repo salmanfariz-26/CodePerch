@@ -17,19 +17,25 @@ The app runs in modern browsers on desktop and mobile. Features are detected ind
 
 **Limits.** Folder scans consider up to 12,000 entries, 400 source files, 128 KB per file and 4 MB of source. Web imports skip some secret patterns, hidden paths, dependency directories and unusually long files or lines. Pasting bypasses file exclusions. A root `.perchignore` applies to folder selection when the browser exposes that file. Git ignore rules are not applied. Read the scope notice and choose folders carefully.
 
-## How well does the model work?
+## How well does it work?
 
 [Model card](ml/MODEL_CARD.md) · [Datasets](ml/DATASETS.md) · [Benchmark report](ml/BENCHMARKS.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
 The argument-order model (3.6 KB) learned from real Java and Python code and real bug fixes in two public datasets. Tested on 120 real swapped-argument bugs, each scored by a model that had never seen that project, it caught 47 (39%) and flagged about 1 in 1,000 correct calls. The previous version caught 30 (25%) at a stricter setting where the two perform about the same. It reads names only, so it misses most swaps between short or generic names.
 
-The rule checks were measured too: the Python syntax check agreed with CPython on 2,296 of 2,297 injected mistakes and raised nothing on 2,581 valid real files. Across 2.7 million lines of real code the review raises about 2 findings per 1,000 lines. A full review of 10,500 lines takes about 23 ms in Node on an Apple M5; after an edit, only the changed file is analysed again (about 1 ms). Verify suggestions with tests.
+The rule checks were measured too: the Python syntax check agreed with CPython on 2,296 of 2,297 injected mistakes and raised nothing on 2,581 valid real files. Across 2.7 million lines of real code the 3.3 checks raise about 2 findings per 1,000 lines.
+
+Logic and complexity checks (3.4): the branch count matches one computed with Python's own parser on 99.94% of 74,053 real functions. On real one-line bug fixes, the rules fire on the buggy line far more often than on the fix (self-assignment 19 to 1). They add about 1 finding per 1,000 lines, almost all of them long or branchy functions.
+
+Checks across files (3.5): on ten installed Python packages (1.56 million lines) and four JavaScript and TypeScript projects, imports were linked to the same file Python itself picks 99.65% of the time. Bugs injected into those projects were found 96 to 97% of the time: misspelled imported names, and an extra argument in a call into another file. On the unchanged code, only 3 errors were reported, all genuine.
+
+A full review of 10,500 lines takes about 39 ms in Node on an Apple M5; after an edit, only the changed file is analysed again (about 1 ms), and the links between files are rebuilt in a few milliseconds. Verify suggestions with tests.
 
 To run the web app locally, clone the repository and run `python3 -m http.server 8080 --bind 127.0.0.1 --directory docs` from its root. Visit [localhost](http://127.0.0.1:8080/). Opening index.html directly may prevent loading the worker. Run `node tests-web/checks.mjs` to test the engine (Node 22 or later, no packages). An optional UI smoke test, `python3 tests-web/browser.py`, requires Python Playwright with Chromium installed. To retrain or re-measure the model, follow [ml/README.md](ml/README.md#reproduce).
 
 ## Native Mac edition
 
-**3.3 · macOS 14+ · SwiftUI and AppKit · Shared review engine and ML · Optional local Qwen3 via Ollama**
+**3.5 · macOS 14+ · SwiftUI and AppKit · Shared review engine and ML · Optional local Qwen3 via Ollama**
 
 ![A local review of a full array sort](media/local-check.png) ![A local model flags a missing quantity in a cart calculation](media/ai-review.png)
 
@@ -61,7 +67,7 @@ In the sample cart, two items priced at 10 each should total 20. The code adds 1
 ### Mac review boundaries
 
 - The assistant reads saved files. It never records your screen or keystrokes, edits the project, runs its code or sends changes to GitHub. **Open line** launches the installed VS Code command-line tool, falling back to Finder if unavailable.
-- The local scanner runs the same engine as the browser edition for JavaScript, TypeScript, Python and Java, in one JavaScriptCore context that keeps a per-file cache. Swift and a few other languages use the patterns in [Review.swift](Sources/PerchCore/Review.swift). It can miss bugs and produce false positives. It cannot establish AI authorship.
+- The local scanner runs the same engine as the browser edition for JavaScript, TypeScript, Python and Java, in one JavaScriptCore context that keeps a per-file cache. The whole selected folder is reviewed together, so findings across files (imports, calls into other files, circular imports) appear here too. Swift and a few other languages use the patterns in [Review.swift](Sources/PerchCore/Review.swift). It can miss bugs and produce false positives. It cannot establish AI authorship.
 - The scanner skips hidden entries, symbolic links, several dependency and output directories, binary data, very long lines and some credential patterns. It does **not** implement Git ignore rules or guarantee secret detection. Select a narrow folder and check the preview.
 - Limit per scan: 12,000 visited entries, 400 source files, roughly 4 MB total and 128 KB per file. The UI reports when the project cap is reached. Only supported extensions are considered.
 - AI review sends a question and up to six numbered snippets, around 9 KB of source, to `127.0.0.1:11434/api/chat`. The app uses a fixed local model name and does not follow redirects. Your local Ollama configuration is under your control. No project history is persisted by CodePerch.
@@ -87,14 +93,14 @@ swift run CodePerch --check-ui
 swift run CodePerch --check-ai
 ```
 
-Run the checks from the repository root with the original Demo folder. The local checks cover line numbers, Python, stubs, unnecessary sorting, exclusions, save detection, context bounds, quote validation, duplicate blocks and the shared engine (syntax errors, security, Java argument order and cache reuse). The UI check uses a temporary file and the demo. It exercises pause, refresh, compact notifications, dismissal and navigation. The AI check additionally submits the demo and a temporary Python example to local Ollama and checks that stale results are discarded. These checks render the review panel without testing every operating system permission or external editor integration.
+Run the checks from the repository root with the original Demo folder. The local checks cover line numbers, Python, stubs, unnecessary sorting, exclusions, save detection, context bounds, quote validation, duplicate blocks and the shared engine (syntax errors, security, Java argument order, logic and complexity, checks across files and cache reuse). The UI check uses a temporary file and the demo. It exercises pause, refresh, compact notifications, dismissal and navigation. The AI check additionally submits the demo and a temporary Python example to local Ollama and checks that stale results are discarded. These checks render the review panel without testing every operating system permission or external editor integration.
 
 ### Native code map
 
 | File | Responsibility |
 | --- | --- |
 | [Review.swift](Sources/PerchCore/Review.swift) | Scan scope, Swift rules for other languages and duplicate detection |
-| [ArgumentModel.swift](Sources/PerchCore/ArgumentModel.swift) | Shared JavaScript engine in JavaScriptCore |
+| [ArgumentModel.swift](Sources/PerchCore/ArgumentModel.swift) | Shared JavaScript engine in JavaScriptCore (loads `docs/engine.js`, `structure.js`, `project.js` and the model) |
 | [Intelligence.swift](Sources/PerchCore/Intelligence.swift) | Excerpt selection, Ollama requests and citation checks |
 | [Session.swift](Sources/CodePerch/Session.swift) | Watching, cancellation, state and navigation |
 | [Panel.swift](Sources/CodePerch/Panel.swift) | Compact strip, review cards and AI preview |

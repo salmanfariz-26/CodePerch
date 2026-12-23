@@ -3,8 +3,10 @@ that are already installed on this machine. Nothing is downloaded.
 
 Projects: Python packages in ml/.venv (pip, pytest, pluggy, pygments, joblib,
 narwhals, packaging, scikit-learn, SciPy, NumPy), npm's own CommonJS source
-and the packages bundled with it, and two TypeScript sources found locally
-(zod, mongodb) when present.
+and the packages bundled with it (PERCH_NPM, default: npm next to the running
+node), and TypeScript sources from a node_modules folder you point to with
+PERCH_TS_MODULES (zod and mongodb are used when present). Each is skipped
+when it is not there.
 
 1. Import resolution. For every Python import statement, the target file is
    worked out here the way Python's import system does it on the file system
@@ -21,6 +23,7 @@ and the packages bundled with it, and two TypeScript sources found locally
    1,000 lines.
 
     ml/.venv/bin/python ml/pipeline/eval_project.py
+    PERCH_TS_MODULES=path/to/node_modules ml/.venv/bin/python ml/pipeline/eval_project.py
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ import ast
 import collections
 import json
 import os
+import shutil
 import random
 import re
 import subprocess
@@ -40,8 +44,14 @@ ROOT = HERE.parents[1]
 RESULTS = ROOT / "ml" / "results"
 SITE = Path(next(p for p in sys.path if p.endswith("site-packages") and ".venv" in p))
 PY_PROJECTS = ["pip", "_pytest", "pluggy", "pygments", "joblib", "narwhals", "packaging", "sklearn", "scipy", "numpy"]
-NPM = Path("/opt/homebrew/lib/node_modules/npm")
-TS_SOURCES = {"zod": Path.home() / "Salman3/node_modules/zod/src", "mongodb": Path.home() / "Salman3/node_modules/mongodb/src"}
+def default_npm() -> Path:
+    node = shutil.which("node")
+    return Path(node).parents[1] / "lib" / "node_modules" / "npm" if node else Path("/nonexistent")
+
+
+NPM = Path(os.environ["PERCH_NPM"]) if os.environ.get("PERCH_NPM") else default_npm()
+TS_MODULES = Path(os.environ["PERCH_TS_MODULES"]) if os.environ.get("PERCH_TS_MODULES") else None
+TS_SOURCES = {name: TS_MODULES / name / "src" for name in ("zod", "mongodb")} if TS_MODULES else {}
 JS_EXT = (".js", ".cjs", ".mjs", ".ts", ".tsx", ".jsx")
 rng = random.Random(34)
 
