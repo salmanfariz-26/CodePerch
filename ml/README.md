@@ -1,37 +1,48 @@
-# CodePerch argument-order model
+# CodePerch ML
 
-**Purpose.** Flag a plausible swap of two positional arguments when their names look more like the opposite parameters. The same model runs in the web worker and via JavaScriptCore on macOS. No remote inference, model runtime download or user training data is required.
+The machine-learning part of CodePerch is one small model: it flags calls whose arguments look swapped. Everything else the review reports comes from parsers and rules in [`docs/engine.js`](../docs/engine.js), measured in the benchmark report.
 
-## Training
+- [Model card](MODEL_CARD.md): what the model is, how it was chosen, results and limits
+- [Datasets](DATASETS.md): sources, licences, splits and leakage controls
+- [Benchmark report](BENCHMARKS.md): accuracy of the static checks against ground truth, speed and size
 
-Each row in [training.txt](training.txt) has two parameter names followed by two intended argument expressions. The 32 hand-authored rows are synthetic. For both parameter orders, the script creates an ordered example, a swap, a repeated value, two partially unknown cases and a fully unknown case. The result is 64 positive and 320 negative examples. They are related augmentations, not independent observations.
+**Short version.** Trained on real Java and Python code and real swap fixes from ManySStuBs4J and PySStuBs. Scored on 120 real bugs, each by a model that never saw its project, it catches 47 (39%) while flagging about 1 in 1,000 correct calls. The v0.2 model caught 30 (25%) at a stricter 0.03%. At that stricter budget the two are about equal. It reads names only.
 
-The extractor in [pairs.js](../docs/pairs.js) splits identifiers, normalizes a short list of aliases and computes Sørensen–Dice overlap. The logistic regression input has ten entries including the intercept, four parameter-to-argument similarities, the weaker reversed match, the stronger direct match, parameter and argument self-similarities across the pair and a duplicate flag. Batch gradient descent with L2 regularization fits the coefficients. A score below 0.83 suppresses a note. This internal threshold is uncalibrated. Never interpret the score as a real-world probability of a bug.
+## Layout
 
-## What was measured
-
-[The synthetic evaluation](evaluate.mjs) runs the name extractor, candidate parser and classifier on 30 additional naming examples. Each has one ordered and one swapped call. Names differ from training examples, but many inputs have similar overlap features. The 60 examples are a small regression test and cannot estimate accuracy in real repositories.
-
-| Outcome | Count |
-| --- | ---: |
-| Swaps flagged | 24 |
-| Swaps missed | 6 |
-| Ordered calls flagged | 0 |
-| Ordered calls left alone | 30 |
-
-The model caught 80% of the injected swaps. It missed weakly related names such as numerator/denominator paired with a/b. An intentional argument reversal can also be flagged. Source language scope, shadowing, comments, strings, type annotations and nested calls may confuse the text parser. It only considers simple calls with two named values and one matching definition in a file. It cannot identify an author, detect all defects, generate answers or verify intent.
-
-**Speed.** About 13 ms median for the web engine on 10,000 synthetic JavaScript lines on an Apple silicon Mac using Node 26. The benchmark uses three warmups and 30 measured runs on 100 files containing 2,500 simple calls with no findings. It excludes reading files, loading assets, worker setup, data transfer, rendering and any Ollama review. Run it on your device for a useful comparison.
+| File | Job |
+| --- | --- |
+| `pipeline/download_datasets.sh` | Fetch ManySStuBs4J and PySStuBs from Zenodo and verify checksums |
+| `pipeline/fetch_sources.py` | Fetch the source files behind each bug, plus a seeded corpus of other files |
+| `pipeline/resolve_java.py` | Find the class files that define Java methods and constructors used in bugs |
+| `pipeline/extract.py` | Parse definitions and calls (Python `ast`, a light Java parser) |
+| `pipeline/build_dataset.py` | Build deduplicated candidates with a project-level split |
+| `pipeline/names.py` | The 20 features. Must match `docs/pairs.js`; `tests/test_names.py` and `tests-web/checks.mjs` both check it |
+| `pipeline/train_models.py` | Train and compare five models, pick on validation, export `docs/model.js`, write `results/metrics.json` |
+| `pipeline/eval_rules.py`, `verify_argcount.py` | Measure the static checks against CPython, `symtable` and real bugs |
+| `pipeline/run_engine.mjs` | Run the shipped engine from Python scripts |
+| `benchmark.mjs` | Speed, memory and size, old engine against new |
+| `evaluate.mjs` | The 30-pair hand-written regression set kept from v0.2 |
+| `results/` | The numbers quoted in the docs, as written by the scripts |
 
 ## Reproduce
 
-Run from the repository root with Node 22 or later. No npm packages are needed.
+Needs Python 3.11+, Node 22+, about 250 MB of disk, and a logged-in GitHub CLI (`gh auth login`) for the Python blob downloads. Nothing is uploaded.
 
 ```sh
-node ml/train.mjs --check
-node ml/evaluate.mjs
-node ml/speed.mjs
+python3 -m venv ml/.venv && ml/.venv/bin/pip install -r ml/requirements.txt
+sh ml/pipeline/download_datasets.sh                       # about 200 MB from Zenodo
+ml/.venv/bin/python ml/pipeline/fetch_sources.py          # about 5,800 files, resumable
+ml/.venv/bin/python ml/pipeline/resolve_java.py
+ml/.venv/bin/python ml/pipeline/build_dataset.py
+ml/.venv/bin/python ml/pipeline/train_models.py           # under a minute on a laptop CPU
+ml/.venv/bin/python ml/pipeline/eval_rules.py
+ml/.venv/bin/python ml/pipeline/verify_argcount.py
+node ml/benchmark.mjs
+ml/.venv/bin/python -m pytest -q ml/tests
 node tests-web/checks.mjs
 ```
 
-To retrain after changing the training set, run `node ml/train.mjs` and review the diff in `docs/model.js`. Rebuild the Mac app after changes. Keep new real-world evaluations separate from development cases and obtain permission before using any project data. CodePerch never collects user code for training.
+Seeds are fixed, so the same downloads give the same split and model. GitHub occasionally removes files, so a later fetch may get slightly fewer; the counts are printed. After retraining, review the diff in `docs/model.js` and rebuild the Mac app.
+
+CodePerch never collects user code. Do not add a project's code to training without its owner's permission.

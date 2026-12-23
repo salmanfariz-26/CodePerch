@@ -15,7 +15,8 @@ const shapes={
   speed:'M13 2 4 14h7l-1 8 10-12h-8z',
   cleanup:'M4 18l10-10 5 5-8 8H7z M16 10l6-7M4 7h6M7 4v6 M16 20h5',
   feature:'M9 17q0-2-2-4a7 7 0 1 1 10 0q-2 2-2 4z M10 21h4',
-  check:'M4 12l5 5L20 6',copy:'M8 8h13v13H8z M4 16H3V3h13v1',
+  check:'M4 12l5 5L20 6',error:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 9l6 6m0-6-6 6',
+  security:'M12 3 4 6v6q0 6 8 10 8-4 8-10V6z M12 9v4m0 3v.25',copy:'M8 8h13v13H8z M4 16H3V3h13v1',
   left:'M15 6l-6 6 6 6',right:'M9 6l6 6-6 6'
 }
 function icon(name,size=17){
@@ -36,10 +37,18 @@ function button(label,shape,action,short=false){
   b.title=label;b.setAttribute('aria-label',label);b.prepend(icon(shape));b.onclick=action
   return b
 }
-const colors={'Bug risk':'risk',Performance:'speed',Cleanup:'cleanup',Feature:'feature'}
+const colors={Error:'error',Security:'security','Bug risk':'risk',Performance:'speed',Cleanup:'cleanup',Feature:'feature'}
+const certainty={confirmed:'Confirmed',likely:'Likely',possible:'Possible'}
+const explain={confirmed:'The language or runtime rejects this. It is not a matter of style.',
+  likely:'A well-known mistake pattern. It is occasionally intentional.',
+  possible:'Worth a look. Context this review cannot see may make it fine.'}
+// Dismissals persist in this browser only, as hashes of file, rule and line text.
+const digest=t=>{let h=0x811c9dc5;for(let i=0;i<t.length;i++)h=Math.imul(h^t.charCodeAt(i),0x01000193);return (h>>>0).toString(36)}
+function stored(){try{return new Set(JSON.parse(localStorage.getItem('perch-dismissed')||'[]'))}catch{return new Set()}}
+function persist(){try{localStorage.setItem('perch-dismissed',JSON.stringify([...muted].slice(-2000)))}catch{}}
 let handle=null, cache=new Map(), epoch=0, worker, busy=false, paused=false, pip=null
-let notes=[], sources=[], muted=new Set(), ideas=false, active='', visible=[]
-const key=n=>JSON.stringify([n.path,n.line,n.title,n.code])
+let notes=[], sources=[], muted=stored(), ideas=false, active='', visible=[], request=0
+const key=n=>digest(JSON.stringify([n.path,n.title,(n.code||'').trim()]))
 function notice(message=''){$('notice').textContent=message;$('notice').hidden=!message}
 function navigate(dir){
   if(!visible.length)return
@@ -56,7 +65,8 @@ function render(){
   $('filter').parentElement.hidden=ideas
   $('filter').parentElement.classList.toggle('active',$('filter').selectedIndex>0)
   visible=remaining.filter(n=>ideas?n.kind==='Feature':n.kind!=='Feature' &&
-    (!$('filter').selectedIndex || $('filter').value===n.kind || ($('filter').value==='ML only' && n.ml)))
+    (!$('filter').selectedIndex || $('filter').value===n.kind || ($('filter').value==='ML only' && n.ml) ||
+     ($('filter').value==='Confirmed only' && n.certainty==='confirmed')))
   const current=visible.find(n=>key(n)===active)||visible[0]
   active=current?key(current):''
   const list=$('list'), scroll=list.scrollTop
@@ -65,7 +75,7 @@ function render(){
     const color=colors[n.kind]
     const b=el('button','note'), glyph=el('span','glyph '+color), text=el('div')
     glyph.append(icon(color,18))
-    text.append(el('strong','',n.title),el('small','',n.path.split('/').pop()+' · '+n.line))
+    text.append(el('strong','',n.title),el('small','',n.path.split('/').pop()+' · '+n.line+(n.certainty&&n.kind!=='Feature'?' · '+certainty[n.certainty]:'')))
     b.append(glyph,text)
     if(n.ml)b.append(el('span','machine','ML'))
     b.setAttribute('aria-current',n===current)
@@ -73,8 +83,9 @@ function render(){
     list.append(b)
   }
   list.scrollTop=scroll
-  $('restore').hidden=!muted.size
-  $('restore').textContent='Restore dismissed ('+muted.size+')'
+  const hidden=notes.length-remaining.length
+  $('restore').hidden=!hidden
+  $('restore').textContent='Restore dismissed ('+hidden+')'
   detail($('detail'),current)
   if(pip && !pip.closed) detail(pip.document.querySelector('article'),current)
 }
@@ -102,8 +113,14 @@ function detail(panel,n){
   head.append(icon('file'),el('span','path',n.path+'  ·  Line '+n.line),copy)
   const body=el('div','content'), tags=el('div','badges'), color=colors[n.kind], tag=el('span','tag '+color,n.kind)
   tag.prepend(icon(color,14));tags.append(tag)
+  if(n.certainty && n.kind!=='Feature'){const c=el('span','certainty '+n.certainty,certainty[n.certainty]);c.title=explain[n.certainty];tags.append(c)}
   if(n.ml)tags.append(el('span','machine','ML prediction'))
   body.append(tags,el('h2','',n.title),el('p','',n.reason))
+  if(n.why){const w=el('p','why');w.append(el('b','','Why it matters. '),n.why);body.append(w)}
+  if(n.ml && n.falseAlarms){
+    const f=n.falseAlarms, rate=f.count?'about '+f.count+' in '+f.of.toLocaleString():'none of '+f.of.toLocaleString()
+    body.append(el('p','evidence','Model evidence: '+rate+' correct calls from projects the model never trained on scored this high. It reads names only, so check the meaning.'))
+  }
   const src=el('div','source')
   const lines=sources.find(s=>s.path===n.path).text.split(/\r\n?|\n/)
   const start=Math.max(0,Math.min(n.line-4,lines.length-7))
@@ -117,7 +134,7 @@ function detail(panel,n){
   if(n.suggestion)body.append(el('div','patch',n.suggestion))
   const bottom=el('div','bottom'), tools=el('div','tools')
   tools.append(button('Previous','left',()=>navigate(-1),true),el('span','',(visible.indexOf(n)+1)+' of '+visible.length),button('Next','right',()=>navigate(1),true))
-  bottom.append(button('Dismiss','close',()=>{muted.add(key(n));render()}),tools)
+  bottom.append(button('Dismiss','close',()=>{muted.add(key(n));persist();render()}),tools)
   panel.append(head,body,bottom)
 }
 function watchLabel(){
@@ -126,39 +143,37 @@ function watchLabel(){
   $('watch').title=paused?'Resume automatic review':'Pause automatic review'
 }
 function reset(name, demo=false){
-  epoch++;worker?.terminate();handle=null;busy=false;paused=false
-  cache.clear();sources=[];notes=[];muted.clear();active='';ideas=false
+  // A new workspace keeps the worker (and its loaded scripts) but empties its file cache.
+  epoch++;handle=null;busy=false;paused=false
+  cache.clear();sources=[];notes=[];active='';ideas=false;worker?.postMessage({type:'reset'})
   $('filter').selectedIndex=0;$('name').textContent=name;$('sample').hidden=!demo
   $('code').value='';$('metrics').textContent='Reading locally…'
   watchLabel();notice();render()
 }
 function failure(err){
-  busy=false;paused=true;cache.clear();sources=[];notes=[];muted.clear();render();watchLabel()
+  busy=false;paused=true;cache.clear();sources=[];notes=[];worker?.terminate();worker=null;render();watchLabel()
   $('metrics').textContent='Review paused'
   notice('Could not finish this review. '+err.message+' Select the project again or try pasting a smaller sample.')
 }
 function analyze(input,skipped=0,partial=false){
   busy=true
-  const token=epoch
-  worker?.terminate()
-  worker=new Worker('reviewer.js')
+  const token=epoch, id=++request
+  if(!worker)worker=new Worker('reviewer.js')
   worker.onerror=e=>{if(epoch===token) failure(e)}
   worker.onmessage=({data})=>{
-    if(epoch!==token)return
-    worker.terminate();busy=false
+    if(epoch!==token||data.id!==id)return
+    busy=false
     sources=input
     const files=new Map(input.map(s=>[s.path,s.text.split(/\r\n?|\n/)]))
     notes=data.notes.map(n=>({...n,code:files.get(n.path)[n.line-1]}))
-    const ids=new Set(notes.map(key))
-    muted=new Set([...muted].filter(k=>ids.has(k)))
     const count=[...files.values()].reduce((sum,l)=>sum+l.length,0)
     $('metrics').textContent=[input.length+(input.length===1?' file':' files'),count.toLocaleString()+' lines',
-      (data.elapsed<1?'<1':Math.round(data.elapsed))+' ms analysis',skipped?skipped+' skipped':''].filter(Boolean).join('  ·  ')
+      (data.elapsed<1?'<1':Math.round(data.elapsed))+' ms analysis',data.reused?data.reused+' unchanged':'',skipped?skipped+' skipped':''].filter(Boolean).join('  ·  ')
     notice(partial||data.limited?'Partial review. A scan limit was reached. Choose a smaller folder.':
       !input.length?'No supported source files could be read. See How it works for limits and exclusions.':'')
     render()
   }
-  worker.postMessage(input)
+  worker.postMessage({id,sources:input})
 }
 async function load(input,mode,refresh=false){
   const token=epoch
@@ -215,7 +230,10 @@ $('try').onclick=()=>{reset('Checkout demo',true);analyze(sample)}
 $('issues').onclick=()=>{ideas=false;render()}
 $('ideas').onclick=()=>{ideas=true;render()}
 $('filter').onchange=render
-$('restore').onclick=()=>{muted.clear();render()}
+$('restore').onclick=()=>{
+  const ids=new Set(notes.map(key));for(const k of [...muted])if(ids.has(k))muted.delete(k)
+  persist();render()
+}
 $('about').onclick=$('how').onclick=()=>$('info').showModal()
 for(const close of document.querySelectorAll('.close'))close.onclick=()=>close.closest('dialog').close()
 document.addEventListener('keydown',e=>{

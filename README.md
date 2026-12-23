@@ -6,28 +6,30 @@ Review saved code or paste a snippet. See the exact line, why it matters and wha
 
 ## Browser edition
 
-1. Try the checkout demo. The first finding flags a shipping label with the city and country reversed. Open **Ideas** to see a feature suggestion.
+1. Try the checkout demo. The first finding flags a shipping label with the city and country reversed, found by the trained model. Open **Ideas** to see a feature suggestion.
 2. Choose **Paste code**, **Open folder** or **••• → Select files**. Start with a small source folder. On phones, pasting a snippet is the easiest way to try it.
 3. Use **Float** if available. On supported desktop browsers, the review stays above your editor. **Watching** checks for saved changes every five seconds while the tab is running. Click it to pause. Background tabs may be throttled. Other browsers review a snapshot. Re-select files after editing.
 4. Navigate with the arrow keys, filter, copy a note, dismiss or restore findings. Choose **••• → Clear workspace** to remove the current review.
 
 The app runs in modern browsers on desktop and mobile. Features are detected individually. The browser loads static assets from GitHub Pages, then reads source locally in memory. There is no project upload, tracking script or account system. Project text is displayed as text and never executed. Files are read-only. When you use **Copy note**, review details can enter your system clipboard.
 
-**Coverage.** JavaScript, TypeScript, JSX, TSX and Python have the broadest checks. Swift, Java, Kotlin, C# and Rust have a few patterns. The web edition combines a classifier for possible argument swaps with rules for specific risks, inefficient sorts, unfinished paths, repeated code and contextual feature ideas. It cannot identify AI authorship. Open-ended Q&A is available separately in the Mac app with Ollama.
+**Coverage.** Python, JavaScript, TypeScript, JSX, TSX and Java get the full review: syntax errors (Python, and plain JavaScript through the acorn parser), wrong argument counts, likely misspellings, logic errors, missing edge cases, security risks, slow patterns, repeated code, feature ideas and a trained model for swapped arguments. Swift, Kotlin, C# and Rust have a few patterns. Each finding says how sure it is: **Confirmed** (the language rejects it), **Likely** (a known mistake pattern) or **Possible** (needs context the review cannot see). Dismissed findings stay hidden in that browser. It cannot identify AI authorship. Open-ended Q&A is available separately in the Mac app with Ollama.
 
 **Limits.** Folder scans consider up to 12,000 entries, 400 source files, 128 KB per file and 4 MB of source. Web imports skip some secret patterns, hidden paths, dependency directories and unusually long files or lines. Pasting bypasses file exclusions. A root `.perchignore` applies to folder selection when the browser exposes that file. Git ignore rules are not applied. Read the scope notice and choose folders carefully.
 
 ## How well does the model work?
 
-[Training data, evaluation and limitations](ml/README.md) · [Browser source](docs/) · [Tests](tests-web/)
+[Model card](ml/MODEL_CARD.md) · [Datasets](ml/DATASETS.md) · [Benchmark report](ml/BENCHMARKS.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
-A logistic regression model learned from 384 synthetic examples generated from 32 original rows. It caught 24 of 30 intentionally reversed calls and flagged none of 30 correctly ordered calls in a small synthetic evaluation. That sample says little about real-world performance. Verify suggestions with tests.
+The argument-order model (3.6 KB) learned from real Java and Python code and real bug fixes in two public datasets. Tested on 120 real swapped-argument bugs, each scored by a model that had never seen that project, it caught 47 (39%) and flagged about 1 in 1,000 correct calls. The previous version caught 30 (25%) at a stricter setting where the two perform about the same. It reads names only, so it misses most swaps between short or generic names.
 
-To run the web app locally, clone the repository and run `python3 -m http.server 8080 --bind 127.0.0.1 --directory docs` from its root. Visit [localhost](http://127.0.0.1:8080/). Opening index.html directly may prevent loading the worker. An optional UI smoke test, `python3 tests-web/browser.py`, requires Python Playwright with Chromium installed.
+The rule checks were measured too: the Python syntax check agreed with CPython on 2,296 of 2,297 injected mistakes and raised nothing on 2,581 valid real files. Across 2.7 million lines of real code the review raises about 2 findings per 1,000 lines. A full review of 10,500 lines takes about 23 ms in Node on an Apple M5; after an edit, only the changed file is analysed again (about 1 ms). Verify suggestions with tests.
+
+To run the web app locally, clone the repository and run `python3 -m http.server 8080 --bind 127.0.0.1 --directory docs` from its root. Visit [localhost](http://127.0.0.1:8080/). Opening index.html directly may prevent loading the worker. Run `node tests-web/checks.mjs` to test the engine (Node 22 or later, no packages). An optional UI smoke test, `python3 tests-web/browser.py`, requires Python Playwright with Chromium installed. To retrain or re-measure the model, follow [ml/README.md](ml/README.md#reproduce).
 
 ## Native Mac edition
 
-**v0.2 · macOS 14+ · SwiftUI and AppKit · Built-in ML · Optional local Qwen3 via Ollama**
+**3.3 · macOS 14+ · SwiftUI and AppKit · Shared review engine and ML · Optional local Qwen3 via Ollama**
 
 ![A local review of a full array sort](media/local-check.png) ![A local model flags a missing quantity in a cart calculation](media/ai-review.png)
 
@@ -59,7 +61,7 @@ In the sample cart, two items priced at 10 each should total 20. The code adds 1
 ### Mac review boundaries
 
 - The assistant reads saved files. It never records your screen or keystrokes, edits the project, runs its code or sends changes to GitHub. **Open line** launches the installed VS Code command-line tool, falling back to Finder if unavailable.
-- The local scanner runs the shared ML classifier, uses text patterns and compares six-line blocks across files. It can miss bugs and produce false positives. It cannot establish AI authorship. Rules cover a subset of JavaScript, TypeScript, React, Python, Swift and a few other languages. See [the rules](Sources/PerchCore/Review.swift).
+- The local scanner runs the same engine as the browser edition for JavaScript, TypeScript, Python and Java, in one JavaScriptCore context that keeps a per-file cache. Swift and a few other languages use the patterns in [Review.swift](Sources/PerchCore/Review.swift). It can miss bugs and produce false positives. It cannot establish AI authorship.
 - The scanner skips hidden entries, symbolic links, several dependency and output directories, binary data, very long lines and some credential patterns. It does **not** implement Git ignore rules or guarantee secret detection. Select a narrow folder and check the preview.
 - Limit per scan: 12,000 visited entries, 400 source files, roughly 4 MB total and 128 KB per file. The UI reports when the project cap is reached. Only supported extensions are considered.
 - AI review sends a question and up to six numbered snippets, around 9 KB of source, to `127.0.0.1:11434/api/chat`. The app uses a fixed local model name and does not follow redirects. Your local Ollama configuration is under your control. No project history is persisted by CodePerch.
@@ -85,13 +87,14 @@ swift run CodePerch --check-ui
 swift run CodePerch --check-ai
 ```
 
-Run the checks from the repository root with the original Demo folder. The local checks cover line numbers, Python, stubs, unnecessary sorting, exclusions, save detection, context bounds, quote validation and duplicate blocks. The UI check uses a temporary file and the demo. It exercises pause, refresh, compact notifications, dismissal and navigation. The AI check additionally submits the demo and a temporary Python example to local Ollama and checks that stale results are discarded. These checks render the review panel without testing every operating system permission or external editor integration.
+Run the checks from the repository root with the original Demo folder. The local checks cover line numbers, Python, stubs, unnecessary sorting, exclusions, save detection, context bounds, quote validation, duplicate blocks and the shared engine (syntax errors, security, Java argument order and cache reuse). The UI check uses a temporary file and the demo. It exercises pause, refresh, compact notifications, dismissal and navigation. The AI check additionally submits the demo and a temporary Python example to local Ollama and checks that stale results are discarded. These checks render the review panel without testing every operating system permission or external editor integration.
 
 ### Native code map
 
 | File | Responsibility |
 | --- | --- |
-| [Review.swift](Sources/PerchCore/Review.swift) | Scan scope, local rules and duplicate detection |
+| [Review.swift](Sources/PerchCore/Review.swift) | Scan scope, Swift rules for other languages and duplicate detection |
+| [ArgumentModel.swift](Sources/PerchCore/ArgumentModel.swift) | Shared JavaScript engine in JavaScriptCore |
 | [Intelligence.swift](Sources/PerchCore/Intelligence.swift) | Excerpt selection, Ollama requests and citation checks |
 | [Session.swift](Sources/CodePerch/Session.swift) | Watching, cancellation, state and navigation |
 | [Panel.swift](Sources/CodePerch/Panel.swift) | Compact strip, review cards and AI preview |

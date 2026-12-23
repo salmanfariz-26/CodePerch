@@ -1,0 +1,336 @@
+{
+ "python_syntax_false_positives": {
+  "files_cpython_accepts": 2581,
+  "files_flagged": 0,
+  "false_positive_rate": 0.0,
+  "examples": []
+ },
+ "python_syntax_on_files_cpython_rejects": {
+  "files": 19,
+  "flagged": 0
+ },
+ "python_syntax_recall_on_injected_errors": {
+  "mutants": 2297,
+  "detected": 2296,
+  "recall": 0.9996,
+  "same_line_as_cpython_within_1": 2292,
+  "by_kind": {
+   "indent": {
+    "mutants": 618,
+    "detected": 617,
+    "line_within_1": 613
+   },
+   "bracket": {
+    "mutants": 864,
+    "detected": 864,
+    "line_within_1": 864
+   },
+   "colon": {
+    "mutants": 815,
+    "detected": 815,
+    "line_within_1": 815
+   }
+  }
+ },
+ "misspelled_name_vs_symtable": {
+  "flags": 42,
+  "name_is_bound_somewhere_fp": 14,
+  "name_unbound": 28,
+  "precision_unbound": 0.6667,
+  "fp_examples": [
+   "clist is used here but never defined in this file. llist is defined and differs by one character.",
+   "objclist is used here but never defined in this file. objlist is defined and differs by one character.",
+   "childFDs is used here but never defined in this file. childFD is defined and differs by one character.",
+   "clist is used here but never defined in this file. llist is defined and differs by one character.",
+   "objclist is used here but never defined in this file. objlist is defined and differs by one character."
+  ]
+ },
+ "junit_rule_on_real_assert_swaps": {
+  "real_assert_swaps": 118,
+  "bugs_flagged": 38,
+  "fixes_flagged": 2,
+  "recall": 0.322,
+  "precision_on_pairs": 0.95
+ },
+ "density_per_kloc": {
+  "kloc": {
+   "python": 1406.5,
+   "java": 1283.0
+  },
+  "rules": [
+   [
+    "python",
+    "Exception discarded",
+    "likely",
+    1099,
+    0.781
+   ],
+   [
+    "python",
+    "Repeated block in this file",
+    "confirmed",
+    835,
+    0.594
+   ],
+   [
+    "java",
+    "Repeated block in this file",
+    "confirmed",
+    752,
+    0.586
+   ],
+   [
+    "python",
+    "Bare except",
+    "likely",
+    553,
+    0.393
+   ],
+   [
+    "python",
+    "Unfinished implementation",
+    "likely",
+    524,
+    0.373
+   ],
+   [
+    "java",
+    "Silent error handling",
+    "likely",
+    418,
+    0.326
+   ],
+   [
+    "python",
+    "Shared mutable default",
+    "likely",
+    214,
+    0.152
+   ],
+   [
+    "java",
+    "Expected and actual may be swapped",
+    "likely",
+    178,
+    0.139
+   ],
+   [
+    "python",
+    "List membership inside a loop",
+    "possible",
+    188,
+    0.134
+   ],
+   [
+    "python",
+    "Front-of-list operation in a loop",
+    "possible",
+    140,
+    0.1
+   ],
+   [
+    "python",
+    "Code built from text is executed",
+    "likely",
+    124,
+    0.088
+   ],
+   [
+    "python",
+    "Compare None with is",
+    "likely",
+    122,
+    0.087
+   ],
+   [
+    "python",
+    "Secret written in the code",
+    "likely",
+    113,
+    0.08
+   ],
+   [
+    "python",
+    "Unnecessary .keys()",
+    "likely",
+    104,
+    0.074
+   ],
+   [
+    "python",
+    "Identity used for a value",
+    "likely",
+    92,
+    0.065
+   ],
+   [
+    "python",
+    "Built-in name replaced",
+    "likely",
+    84,
+    0.06
+   ],
+   [
+    "python",
+    "Untrusted data could be unpickled",
+    "possible",
+    85,
+    0.06
+   ],
+   [
+    "python",
+    "Command run through the shell",
+    "likely",
+    74,
+    0.053
+   ],
+   [
+    "python",
+    "Weak hash",
+    "possible",
+    56,
+    0.04
+   ],
+   [
+    "python",
+    "py-arg-count",
+    "likely",
+    49,
+    0.035
+   ],
+   [
+    "python",
+    "Whole list built to read one thing",
+    "likely",
+    47,
+    0.033
+   ],
+   [
+    "python",
+    "No-match case is not handled",
+    "likely",
+    43,
+    0.031
+   ],
+   [
+    "python",
+    "misspelled-name",
+    "possible",
+    43,
+    0.031
+   ],
+   [
+    "python",
+    "Empty input divides by zero",
+    "possible",
+    35,
+    0.025
+   ],
+   [
+    "java",
+    "Secret written in the code",
+    "likely",
+    32,
+    0.025
+   ],
+   [
+    "python",
+    "Pattern rebuilt on every pass",
+    "possible",
+    33,
+    0.023
+   ],
+   [
+    "python",
+    "Unreachable code",
+    "confirmed",
+    22,
+    0.016
+   ],
+   [
+    "java",
+    "ml-argument-order",
+    "possible",
+    20,
+    0.016
+   ],
+   [
+    "python",
+    "Unsafe YAML loading",
+    "likely",
+    21,
+    0.015
+   ],
+   [
+    "python",
+    "py-arg-count",
+    "confirmed",
+    20,
+    0.014
+   ],
+   [
+    "python",
+    "Full sort for one item",
+    "likely",
+    20,
+    0.014
+   ],
+   [
+    "python",
+    "Shell command with shell=True",
+    "likely",
+    19,
+    0.014
+   ],
+   [
+    "python",
+    "Certificate checks disabled",
+    "likely",
+    17,
+    0.012
+   ],
+   [
+    "python",
+    "Value compared with itself",
+    "likely",
+    15,
+    0.011
+   ],
+   [
+    "python",
+    "ml-argument-order",
+    "possible",
+    7,
+    0.005
+   ],
+   [
+    "python",
+    "Predictable random value for a secret",
+    "likely",
+    7,
+    0.005
+   ],
+   [
+    "python",
+    "Range may run past the end",
+    "possible",
+    6,
+    0.004
+   ],
+   [
+    "python",
+    "SQL built with string formatting",
+    "likely",
+    6,
+    0.004
+   ],
+   [
+    "python",
+    "First position is missed",
+    "likely",
+    1,
+    0.001
+   ]
+  ]
+ }
+}

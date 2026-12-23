@@ -1,6 +1,14 @@
-importScripts('pairs.js','model.js','engine.js')
-self.onmessage=({data})=>{
-  const start=performance.now()
-  const result=PerchEngine.review(data)
-  self.postMessage({...result,elapsed:performance.now()-start})
+// Background review worker. It stays alive between reviews and keeps a
+// per-file cache, so only changed files are analysed again. The parser for
+// plain JavaScript is loaded the first time a .js/.mjs/.cjs file arrives.
+importScripts('pairs.js', 'model.js', 'engine.js')
+let session = PerchEngine.session(), parser = false
+self.onmessage = ({data}) => {
+  if (data.type === 'reset') { session = PerchEngine.session(); return }
+  const start = performance.now()
+  if (!parser && data.sources.some(s => /\.(?:m|c)?js$/i.test(s.path))) {
+    try { importScripts('vendor/acorn.js'); parser = true } catch { parser = 'unavailable' }
+  }
+  const result = session.review(data.sources)
+  self.postMessage({...result, id: data.id, parser: parser === true, elapsed: performance.now() - start})
 }

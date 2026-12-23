@@ -12,6 +12,8 @@ extension Color {
 extension Kind {
   var tint: Color {
     switch self {
+    case .error: Color(red: 1, green: 0.45, blue: 0.45)
+    case .security: Color(red: 1, green: 0.78, blue: 0.36)
     case .issue: Color(red: 1, green: 0.63, blue: 0.48)
     case .cleanup: .aqua
     case .idea: .lilac
@@ -20,6 +22,8 @@ extension Kind {
   }
   var symbol: String {
     switch self {
+    case .error: "xmark.octagon"
+    case .security: "lock.shield"
     case .issue: "exclamationmark.triangle"
     case .cleanup: "sparkles"
     case .idea: "lightbulb"
@@ -214,7 +218,7 @@ struct PerchView: View {
   }
   private func chip(_ k: Kind?, _ label: String) -> some View {
     let on = s.filter == k
-    let count = k == nil ? s.all.count : s.all.filter { $0.kind == k }.count
+    let count = k == nil ? s.all.count : s.all.filter { $0.kind.group == k }.count
     return Button {
       s.filter = k
       s.selected = nil
@@ -250,7 +254,8 @@ struct PerchView: View {
       HStack(spacing: 7) {
         Label(n.kind.name, systemImage: n.kind.symbol).foregroundStyle(n.kind.tint)
         Text("·").foregroundStyle(Color.fog)
-        Text(n.fromModel ? "Qwen3 · AI" : (n.fromClassifier ? "Local ML" : "Local check")).foregroundStyle(Color.fog)
+        Text(n.fromModel ? "Qwen3 · AI" : (n.fromClassifier ? "Local ML" : "Local check") + " · " + n.certainty.name)
+          .foregroundStyle(Color.fog)
         Spacer()
         Text("\((s.visible.firstIndex(of:n) ?? 0)+1) / \(s.visible.count)").monospacedDigit()
           .foregroundStyle(Color.fog)
@@ -262,6 +267,10 @@ struct PerchView: View {
       Text(n.reason).font(.system(size: 13)).foregroundStyle(Color.fog).lineSpacing(2).fixedSize(
         horizontal: false, vertical: true
       ).textSelection(.enabled)
+      if !n.why.isEmpty {
+        Text(n.why).font(.system(size: 12.5)).foregroundStyle(Color.fog.opacity(0.85)).lineSpacing(2)
+          .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+      }
       codeBox(n)
       Text(n.kind == .idea ? "HOW TO START" : "SUGGESTED CHANGE").font(
         .system(size: 10, weight: .bold)

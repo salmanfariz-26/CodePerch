@@ -39,7 +39,7 @@ final class Session: ObservableObject {
           })
       }
   }
-  var visible: [Finding] { all.filter { filter == nil || filter == $0.kind } }
+  var visible: [Finding] { all.filter { filter == nil || filter == $0.kind.group } }
   var active: Finding? { visible.first(where: { $0.id == selected }) ?? visible.first }
   var excerpts: [Excerpt] {
     let focus = focusPath.flatMap { path in Finding(.idea, "", "", "", path, 1) }

@@ -1,15 +1,29 @@
 import Foundation
 
 public enum Kind: String, CaseIterable, Codable, Sendable {
-  case issue, speed, cleanup, idea
+  case error, security, issue, speed, cleanup, idea
   public var name: String {
     switch self {
+    case .error: "Error"
+    case .security: "Security"
     case .issue: "Bug risk"
     case .speed: "Performance"
     case .cleanup: "Cleanup"
     case .idea: "Feature"
     }
   }
+  /// The filter chip a kind belongs to: errors and security notes sit with bugs.
+  public var group: Kind { self == .error || self == .security ? .issue : self }
+  init(engine name: String?) {
+    self = Kind.allCases.first { $0.name == name } ?? .issue
+  }
+}
+
+/// How sure a finding is. Confirmed: a parser or an exact rule proves it.
+/// Likely: a pattern that is usually wrong. Possible: worth a look, often fine.
+public enum Certainty: String, Codable, Sendable {
+  case confirmed, likely, possible
+  public var name: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
 }
 
 public struct Source: Equatable, Sendable {
@@ -26,11 +40,15 @@ public struct Finding: Identifiable, Equatable, Sendable {
   public let line: Int
   public let fromModel: Bool
   public let fromClassifier: Bool
+  public let certainty: Certainty
+  public let why: String
   public var id: String { "\(path):\(line):\(kind.rawValue):\(title)" }
   public init(
     _ kind: Kind, _ title: String, _ reason: String, _ action: String, _ path: String, _ line: Int,
-    ai: Bool = false, classifier: Bool = false
+    ai: Bool = false, classifier: Bool = false, certainty: Certainty = .likely, why: String = ""
   ) {
+    self.certainty = certainty
+    self.why = why
     self.kind = kind
     self.title = title
     self.reason = reason
@@ -150,8 +168,11 @@ public enum Scanner {
       size += data.count
     }
     result.sources.sort { $0.path < $1.path }
-    result.findings = try ArgumentModel.inspect(result.sources)
-    result.findings += result.sources.flatMap(inspect) + duplicateBlocks(result.sources)
+    // JS, TS, Python and Java go through the shared engine; the Swift rules
+    // below cover the other languages, so no file is checked twice.
+    let others = result.sources.filter { !SharedEngine.handles($0.path) }
+    result.findings = try SharedEngine.review(result.sources)
+    result.findings += others.flatMap(inspect) + duplicateBlocks(others)
     return result
   }
 

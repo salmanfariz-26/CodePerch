@@ -35,6 +35,23 @@ with sync_playwright() as p:
     page.click("#run")
     page.wait_for_selector(".note")
     assert page.locator(".note").count()==2
+    # A second paste must still get an answer from the worker (v3.3 regression).
+    page.click("#paste")
+    page.fill("#code","import yaml\ndef load(path)\n    return yaml.load(open(path))")
+    page.click("#run")
+    page.wait_for_selector("text=Missing colon")
+    page.select_option("#filter",label="Confirmed only")
+    assert page.locator(".note").count()==1
+    page.select_option("#filter",label="All findings")
+    # Dismissals are kept in this browser across reloads.
+    page.goto(url)
+    page.wait_for_selector(".note")
+    page.click("button[title=Dismiss]")
+    assert page.locator(".note").count()==5
+    page.reload()
+    page.wait_for_selector(".note")
+    assert page.locator(".note").count()==5
+    page.evaluate("localStorage.clear()")
     page.set_viewport_size({"width":375,"height":812})
     assert page.evaluate("document.body.scrollWidth<=innerWidth")
     page.set_input_files("#upload",[root / "Demo/cart.ts", root / "Demo/cartView.tsx"])
@@ -45,5 +62,5 @@ with sync_playwright() as p:
     assert page.locator(".note").count()==0
     assert not errors, errors
     browser.close()
-    print("Demo, filters, ideas, dismissal, paste, narrow screen, file selection and clear passed.")
+    print("Demo, filters, ideas, dismissal, persistence, paste, syntax errors, narrow screen, file selection and clear passed.")
 server.shutdown()

@@ -33,7 +33,8 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     equal(dups.count, 1)
     equal(dups.first?.line, 2)
     try t.testClassifier()
-    print("11 local checks passed")
+    try t.testSharedEngine()
+    print("12 local checks passed")
   }
   func testClassifier() throws {
     let root = try folder()
@@ -43,6 +44,26 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     equal(report.findings.count, 1)
     equal(report.findings.first?.line, 3)
     equal(report.findings.first?.fromClassifier, true)
+  }
+  func testSharedEngine() throws {
+    let root = try folder()
+    try write("def total(items)\n    return sum(items)", "broken.py", root)
+    try write("import subprocess\nsubprocess.run(cmd, shell=True)", "run.py", root)
+    try write(
+      "class Box {\n  int area(int width, int height) {\n    return width * height;\n  }\n  int f() { return area(height, width); }\n}",
+      "Box.java", root)
+    try write("let first = items.sorted().first", "pick.swift", root)
+    let report = try Scanner.scan(root)
+    let syntax = report.findings.first { $0.path == "broken.py" }
+    equal(syntax?.kind, .error)
+    equal(syntax?.certainty, .confirmed)
+    equal(syntax?.title, "Missing colon")
+    equal(syntax?.kind.group, .issue)
+    expect(report.findings.contains { $0.path == "run.py" && $0.kind == .security && !$0.why.isEmpty })
+    expect(report.findings.contains { $0.path == "Box.java" && $0.line == 5 && $0.fromClassifier })
+    expect(report.findings.contains { $0.path == "pick.swift" && $0.kind == .speed })
+    // A second scan of unchanged files gives the same answer from the engine's cache.
+    equal(try Scanner.scan(root).findings.map(\.id), report.findings.map(\.id))
   }
   func folder() throws -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
