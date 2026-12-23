@@ -6,6 +6,7 @@ import {createRequire} from 'node:module'
 globalThis.acorn = createRequire(import.meta.url)('../docs/vendor/acorn.js')
 import '../docs/pairs.js'
 import '../docs/model.js'
+import '../docs/structure.js'
 import '../docs/engine.js'
 import '../docs/scope.js'
 import '../docs/demo.js'
@@ -106,6 +107,94 @@ check('rules', () => {
   has('a.java', 'class T { void t() {\nassertEquals(result, 42);\n} }', 'Expected and actual may be swapped')
   not('a.java', 'class T { void t() {\nassertEquals(42, result);\n} }', 'Expected and actual may be swapped')
   has('a.js', 'const token = Math.random().toString(36)', 'Predictable random value for a secret')
+})
+
+// ---- logic: conditions that cannot be what was meant (docs/structure.js)
+check('logic', () => {
+  const has = (path, text, title) => assert.ok(titles(path, text).includes(title), title + ' in ' + text)
+  const not = (path, text, title) => assert.ok(!titles(path, text).includes(title), title + ' wrongly in ' + text)
+  const fn = body => 'def f(x, xs, s):\n' + body.split('\n').map(l => '    ' + l).join('\n')
+  has('a.py', fn("if x == 'a' or 'b':\n    pass"), 'Condition is always true')
+  not('a.py', fn("if x == 'a' or x == 'b':\n    pass"), 'Condition is always true')
+  not('a.py', fn("name = x or 'default'"), 'Condition is always true')
+  has('a.js', "if (x !== 'a' || x !== 'b') {}", 'Condition is always true')
+  not('a.js', "if (x !== 'a' && x !== 'b') {}", 'Condition is always true')
+  not('a.js', "if (x !== a || y !== b) {}", 'Condition is always true')
+  has('a.js', "if (x === 1 && x === 2) {}", 'Condition is always false')
+  has('a.py', fn('if len(xs) < 0:\n    pass'), 'Condition is always false')
+  has('a.java', 'class A { void f(int[] a) {\nif (a.length >= 0) { go(); }\n} }', 'Condition is always true')
+  not('a.py', fn('if len(xs) > 0:\n    pass'), 'Condition is always false')
+  has('a.js', 'if (a < b < c) {}', 'Chained comparison')
+  not('a.ts', 'const m = new Map<string, Array<number>>()', 'Chained comparison')
+  not('a.py', fn('if 0 < x < 10:\n    pass'), 'Chained comparison')
+  const typeofNote = findings('a.js', "if (typeof x === 'stirng') {}").find(n => n.title === 'typeof never returns this')
+  assert.equal(typeofNote.certainty, 'confirmed'); assert.equal(typeofNote.suggestion, "if (typeof x === 'string') {}")
+  not('a.js', "if (typeof x === 'bigint') {}", 'typeof never returns this')
+  has('a.py', fn("if x == 1:\n    a()\nelif x == 2:\n    b()\nelif x == 1:\n    c()"), 'Repeated condition')
+  not('a.py', fn("if x == 1:\n    a()\nelif x == 2:\n    b()\nif x == 1:\n    c()"), 'Repeated condition')
+  not('a.py', fn("if next(it):\n    a()\nelif next(it):\n    b()"), 'Repeated condition')
+  has('a.js', 'if (x === 1) {\n  a()\n} else if (x === 1) {\n  b()\n}', 'Repeated condition')
+  has('a.js', 'switch (x) {\n  case 1:\n    a()\n  case 2:\n    b()\n    break\n}', 'Case falls through')
+  not('a.js', 'switch (x) {\n  case 1:\n  case 2:\n    b()\n    break\n}', 'Case falls through')
+  not('a.js', 'switch (x) {\n  case 1:\n    a()\n    // falls through\n  case 2:\n    b()\n}', 'Case falls through')
+  not('a.java', 'class A { void f() {\nrun(new Runnable() { public void run() {\nswitch (x) {\ncase 1:\n  go();\n  break;\ncase 2:\n  stop();\n}\n} });\n} }', 'Case falls through')
+  has('a.py', 'class A:\n    def __init__(self, name):\n        self.name = self.name', 'Value assigned to itself')
+  not('a.py', 'class A:\n    Error = Error\n    def f(self):\n        pass', 'Value assigned to itself')
+  not('a.java', 'class A { void f() {\nloc.y = loc.y\n    + dy;\n} }', 'Value assigned to itself')
+  has('a.py', fn('s.strip()'), 'Result is discarded')
+  has('a.py', fn('sorted(xs)'), 'Result is discarded')
+  not('a.py', fn('s = s.strip()\nxs.sort()'), 'Result is discarded')
+  not('a.py', fn("df.replace(1, 2, inplace=True)"), 'Result is discarded')
+  not('a.java', 'class A { void f() {\nString t = s.substring(0, 1) +\n    s.substring(2);\n} }', 'Result is discarded')
+  has('a.js', 'xs.map(x => x * 2)', 'map result unused')
+  has('a.py', fn('if x == 0.1:\n    pass'), 'Exact comparison with a decimal')
+  not('a.py', fn('assert x == 0.5'), 'Exact comparison with a decimal')
+  not('a.py', fn('if x == 1.0:\n    pass'), 'Exact comparison with a decimal')
+  has('a.py', fn('try:\n    go()\nfinally:\n    return 1'), 'Exit inside finally')
+  not('a.py', fn('try:\n    go()\nfinally:\n    close()\nreturn 1'), 'Exit inside finally')
+})
+
+// ---- loops: reused variables, changing a collection while looping over it
+check('loops', () => {
+  const has = (path, text, title) => assert.ok(titles(path, text).includes(title), title + ' in ' + text)
+  const not = (path, text, title) => assert.ok(!titles(path, text).includes(title), title + ' wrongly in ' + text)
+  has('a.py', 'def f(rows):\n    for i in rows:\n        for i in i:\n            print(i)', 'Loop variable reused')
+  has('a.js', 'for (var i = 0; i < a.length; i++) {\n  for (var i = 0; i < b.length; i++) {}\n}', 'Loop variable reused')
+  not('a.js', 'for (let i = 0; i < a.length; i++) {\n  for (let i = 0; i < b.length; i++) {}\n}', 'Loop variable reused')
+  not('a.py', 'def f(lines):\n    for line in lines:\n        if line:\n            for line in lines:\n                print(line)', 'Loop variable reused')
+  has('a.py', 'def f(xs):\n    for x in xs:\n        if x < 0:\n            xs.remove(x)', 'Collection changed while looping over it')
+  has('a.java', 'class A { void f(List<Integer> xs) {\nfor (Integer x : xs) {\n  if (x < 0) xs.remove(x);\n}\n} }', 'Collection changed while looping over it')
+  not('a.py', 'def f(xs):\n    for x in xs:\n        if x < 0:\n            xs.remove(x)\n            break', 'Collection changed while looping over it')
+  has('a.py', 'def f(xs):\n    for x in xs:\n        if x < 0:\n            xs.remove(x)\n    return 0', 'Collection changed while looping over it')
+  not('a.py', 'def f(xs):\n    for x in list(xs):\n        xs.remove(x)', 'Collection changed while looping over it')
+  not('a.py', 'def f(xs, ys):\n    for x in xs:\n        ys.append(x)', 'Collection changed while looping over it')
+  not('a.java', 'class A { void f(List<A> xs) {\nfor (int i = 0; i < xs.size(); i++) {\n  if (bad(xs.get(i))) { xs.remove(i); i--; }\n}\n} }', 'Collection changed while looping over it')
+})
+
+// ---- complexity: per-function size, branching and nesting; growth estimates
+check('complexity', () => {
+  const has = (path, text, title) => assert.ok(titles(path, text).some(t => t.startsWith(title)), title + ' in ' + text)
+  const not = (path, text, title) => assert.ok(!titles(path, text).some(t => t.startsWith(title)), title + ' wrongly in ' + text)
+  // Cyclomatic complexity: 1 + if, elif, for, while, except, and/or (Python); && || ?: case catch (C-like).
+  const lines = 'def f(a, b):\n    if a and b:\n        pass\n    elif a or b:\n        pass\n    for x in a:\n        while x:\n            x -= 1\n    try:\n        pass\n    except E:\n        pass\n    def inner():\n        if a:\n            pass'.split('\n')
+  const clean = PerchEngine.clean(lines, true), blocks = PerchStructure.pythonBlocks(clean)
+  const fns = PerchStructure.findFunctions(clean, 'py', blocks, null)
+  assert.equal(PerchStructure.measure(fns[0], fns, clean, 'py', blocks, null).complexity, 8)  // inner() not counted
+  const branchy = 'def f(x):\n' + Array.from({length: 16}, (_, i) => '    if x == ' + i + ':\n        return ' + i).join('\n')
+  has('a.py', branchy, 'Complex function')
+  not('a.py', 'def f(x):\n' + Array.from({length: 10}, (_, i) => '    if x == ' + i + ':\n        return ' + i).join('\n'), 'Complex function')
+  has('a.py', 'def fib(n):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)', 'Exponential recursion')
+  not('a.py', 'from functools import lru_cache\n@lru_cache(None)\ndef fib(n):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)', 'Exponential recursion')
+  not('a.py', 'def sort(xs):\n    if len(xs) < 2:\n        return xs\n    m = len(xs) // 2\n    return merge(sort(xs[:m]), sort(xs[m:]))', 'Exponential recursion')
+  has('a.js', 'function fib(n) {\n  if (n < 2) return n\n  return fib(n - 1) + fib(n - 2)\n}', 'Exponential recursion')
+  const lookup = 'def f(users, orders):\n    for u in users:\n        for o in orders:\n            if o.user == u.id:\n                print(o)'
+  has('a.py', lookup, 'Nested loop lookup, O(n × m)')
+  assert.equal(findings('a.py', lookup).find(n => n.rule === 'nested-loop-lookup').certainty, 'possible')
+  has('a.js', 'for (const a of xs) {\n  for (const b of xs) {\n    if (a.id === b.parent) link(a, b)\n  }\n}', 'Nested loop lookup, O(n²)')
+  not('a.py', 'def f(n, m):\n    for i in range(n):\n        for j in range(m):\n            grid[i][j] = 0', 'Nested loop lookup')
+  not('a.py', 'def f(xs, ys):\n    for x in xs:\n        for y in ys:\n            mask = x == y', 'Nested loop lookup')
+  has('a.py', 'def f(a, b, c):\n    for x in a:\n        for y in b:\n            for z in c:\n                go(x, y, z)', 'Three nested loops')
+  not('a.py', 'def f(n):\n    for x in range(3):\n        for y in range(3):\n            for z in range(3):\n                go(x, y, z)', 'Three nested loops')
 })
 
 // ---- v0.2 behaviour kept
