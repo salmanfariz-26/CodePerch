@@ -51,7 +51,7 @@ const [dir, inputFile, withAcorn] = process.argv.slice(1)
 const heap0 = process.memoryUsage()
 const t0 = performance.now()
 if (withAcorn === '1') globalThis.acorn = require(dir + '/acorn.js')
-for (const f of ['pairs', 'model', 'structure', 'engine']) { try { require(dir + '/' + f + '.js') } catch (e) { if (f !== 'structure') throw e } }
+for (const f of ['pairs', 'model', 'structure', 'project', 'engine']) { try { require(dir + '/' + f + '.js') } catch (e) { if (f !== 'structure' && f !== 'project') throw e } }
 const loaded = performance.now()
 const files = JSON.parse(readFileSync(inputFile, 'utf8'))
 const first = PerchEngine.review(files.slice(0, 1))
@@ -107,7 +107,7 @@ for (const f of ['pairs', 'model', 'engine']) {
   writeFileSync(join(scratch, 'old', f + '.js'), execFileSync('git', ['show', BASE + ':docs/' + f + '.js'], {cwd: ROOT}))
   writeFileSync(join(scratch, 'new', f + '.js'), readFileSync(join(ROOT, 'docs', f + '.js')))
 }
-writeFileSync(join(scratch, 'new', 'structure.js'), readFileSync(join(ROOT, 'docs/structure.js')))
+for (const f of ['structure', 'project']) writeFileSync(join(scratch, 'new', f + '.js'), readFileSync(join(ROOT, 'docs', f + '.js')))
 writeFileSync(join(scratch, 'new', 'acorn.js'), readFileSync(join(ROOT, 'docs/vendor/acorn.js')))
 
 // ---- model inference, in this process
@@ -131,7 +131,7 @@ const result = {
   input: {source: set.name, files: set.files.length, lines: set.lines},
   model: {kind: globalThis.PerchModel.kind, featureAndScoreMicroseconds: round(median(per) / 1000, 3), checksum: Math.round(sink) > 0},
   sizeBytes: {
-    model: size('docs/model.js'), pairs: size('docs/pairs.js'), engine: size('docs/engine.js'), structure: size('docs/structure.js'), acorn: size('docs/vendor/acorn.js'),
+    model: size('docs/model.js'), pairs: size('docs/pairs.js'), engine: size('docs/engine.js'), structure: size('docs/structure.js'), project: size('docs/project.js'), acorn: size('docs/vendor/acorn.js'),
     base: ['pairs', 'model', 'engine'].reduce((s, f) => s + statSync(join(scratch, 'old', f + '.js')).size, 0),
   },
   baseRef: BASE,

@@ -178,6 +178,30 @@ globalThis.PerchPairs = (() => {
     }
     return -1
   }
+  // Score one call against a parameter list; a finding-shaped object or null.
+  // where: how to name the definition in the reason, e.g. "on line 3" or "in a/b.py, line 3".
+  function judge(name, params, args, where, model) {
+    if (args.length < 2 || args.length > params.length) return null
+    if (args.some(a => a.startsWith('*') || a.startsWith('...') || /^\w+\s*=[^=]/.test(a))) return null
+    let best = null, pairs = 0
+    for (let a = 0; a < args.length && pairs < 6; a++) for (let b = a + 1; b < args.length && pairs < 6; b++, pairs++) {
+      if (args[a].trim() === args[b].trim()) continue
+      const s = score(features(params[a], params[b], args[a], args[b], params.length), model)
+      if (s >= model.threshold && (!best || s > best.s)) best = {s, a, b}
+    }
+    if (!best) return null
+    const {a, b} = best, p = params[a], q = params[b], x = args[a].trim(), y = args[b].trim()
+    const swapped = args.map(s => s.trim()); swapped[a] = y; swapped[b] = x
+    const alarms = falseAlarms(best.s, model)
+    return {title: 'Arguments may be reversed', kind: 'Bug risk', ml: true,
+      certainty: 'possible', score: Math.round(best.s * 10000) / 10000, falseAlarms: alarms,
+      confidence: alarms ? 1 - alarms.count / alarms.of : best.s,
+      reason: name + ' expects (' + params.join(', ') + ') ' + where + '. This call passes ' + x + ' as ' + p +
+        ' and ' + y + ' as ' + q + ', but the names match the other way round.',
+      why: 'Swapped arguments usually run without an error, so the wrong value travels silently into ' + p + ' and ' + q + '.',
+      action: 'Check that ' + x + ' belongs in the ' + p + ' position. A test with two clearly different values will show it.',
+      suggestion: name + '(' + swapped.join(', ') + ')'}
+  }
   function inspect(lines, model, lang = 'js', raw = lines) {
     const defs = definitions(lines, lang), results = []
     if (!defs.size) return results
@@ -190,30 +214,15 @@ globalThis.PerchPairs = (() => {
         if (close < 0) continue
         const args = splitTop(raw[i].slice(open + 1, close), false)
         const sig = defs.get(lang === 'java' ? name + '/' + args.length : name)
-        if (!sig || sig.index === i || args.length < 2 || args.length > sig.params.length) continue
-        if (args.some(a => a.startsWith('*') || a.startsWith('...') || /^\w+\s*=[^=]/.test(a))) continue
-        let best = null, pairs = 0
-        for (let a = 0; a < args.length && pairs < 6; a++) for (let b = a + 1; b < args.length && pairs < 6; b++, pairs++) {
-          if (args[a].trim() === args[b].trim()) continue
-          const s = score(features(sig.params[a], sig.params[b], args[a], args[b], sig.params.length), model)
-          if (s >= model.threshold && (!best || s > best.s)) best = {s, a, b}
-        }
-        if (!best) continue
-        const {a, b} = best, p = sig.params[a], q = sig.params[b], x = args[a].trim(), y = args[b].trim()
-        const swapped = args.map(s => s.trim()); swapped[a] = y; swapped[b] = x
-        const alarms = falseAlarms(best.s, model)
-        results.push({line: i + 1, title: 'Arguments may be reversed', kind: 'Bug risk', ml: true,
-          certainty: 'possible', score: Math.round(best.s * 10000) / 10000, falseAlarms: alarms,
-          confidence: alarms ? 1 - alarms.count / alarms.of : best.s,
-          reason: name + ' expects (' + sig.params.join(', ') + ') on line ' + (sig.index + 1) + '. This call passes ' + x + ' as ' + p +
-            ' and ' + y + ' as ' + q + ', but the names match the other way round.',
-          why: 'Swapped arguments usually run without an error, so the wrong value travels silently into ' + p + ' and ' + q + '.',
-          action: 'Check that ' + x + ' belongs in the ' + p + ' position. A test with two clearly different values will show it.',
-          suggestion: name + '(' + swapped.join(', ') + ')'})
+        if (!sig || sig.index === i) continue
+        if (lines.slice(Math.max(0, i - 8), i + 1).some(x => /\bdef\s+__r[a-z]+__\s*\(/.test(x))) continue  // reflected operator: swapped on purpose
+        const note = judge(name, sig.params, args, 'on line ' + (sig.index + 1), model)
+        if (!note) continue
+        results.push({line: i + 1, ...note})
         break
       }
     })
     return results
   }
-  return {argName, tokens, features, score, confidence, falseAlarms, inspect}
+  return {argName, tokens, features, score, confidence, falseAlarms, inspect, judge, paramList, splitTop}
 })()

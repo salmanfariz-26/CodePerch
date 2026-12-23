@@ -7,6 +7,7 @@ globalThis.acorn = createRequire(import.meta.url)('../docs/vendor/acorn.js')
 import '../docs/pairs.js'
 import '../docs/model.js'
 import '../docs/structure.js'
+import '../docs/project.js'
 import '../docs/engine.js'
 import '../docs/scope.js'
 import '../docs/demo.js'
@@ -19,10 +20,11 @@ const check = (name, fn) => { fn(); count++ }
 // ---- demo: same findings as v0.2, ranked with the reversed call first
 check('demo', () => {
   const demo = review(sample).notes
-  assert.equal(demo.length, 7)
+  assert.equal(demo.length, 8)
   assert.equal(demo[0].line, 9)
   assert.equal(demo[0].suggestion, 'shippingLabel(city, country)')
-  assert.equal(demo.filter(n => n.ml).length, 1)
+  assert.equal(demo.filter(n => n.ml).length, 2)
+  assert.deepEqual(demo.find(n => n.path === 'src/cartView.tsx' && n.ml).related.map(r => r.path + ':' + r.line), ['src/cart.ts:24'])
   assert.ok(demo[0].falseAlarms && demo[0].falseAlarms.of > 10000)
   for (const n of demo) assert.ok(['confirmed', 'likely', 'possible'].includes(n.certainty), n.title)
 })
@@ -195,6 +197,64 @@ check('complexity', () => {
   not('a.py', 'def f(xs, ys):\n    for x in xs:\n        for y in ys:\n            mask = x == y', 'Nested loop lookup')
   has('a.py', 'def f(a, b, c):\n    for x in a:\n        for y in b:\n            for z in c:\n                go(x, y, z)', 'Three nested loops')
   not('a.py', 'def f(n):\n    for x in range(3):\n        for y in range(3):\n            for z in range(3):\n                go(x, y, z)', 'Three nested loops')
+})
+
+// ---- across files: imports, calls into other files, cycles (docs/project.js)
+check('cross-file', () => {
+  const run = files => review(files.map(([path, text]) => ({path, text}))).notes
+  const has = (files, path, title) => assert.ok(run(files).some(n => n.path === path && n.title === title), title + ' in ' + path)
+  const not = (files, title) => assert.ok(!run(files).some(n => n.title === title), title + ' wrongly found')
+  const shapes = ['pkg/shapes.py', 'def area(width, height):\n    return width * height\n\ndef scale(value, factor=2):\n    return value * factor\n\nclass Box:\n    def __init__(self, width, height):\n        self.width = width\n']
+  const init = ['pkg/__init__.py', '']
+  // Imported names
+  has([init, shapes, ['main.py', 'from pkg.shapes import area, volume\nprint(area(1, 2))']], 'main.py', 'Imported name not found')
+  assert.equal(run([init, shapes, ['main.py', 'from pkg.shapes import aera\n']]).find(n => n.rule === 'import-missing').suggestion, 'area')
+  not([init, shapes, ['main.py', 'from pkg.shapes import area, scale, Box\nfrom pkg import shapes\n']], 'Imported name not found')
+  not([init, ['pkg/shapes.py', 'from .util import *\n'], ['pkg/util.py', 'def helper(): pass'], ['main.py', 'from pkg.shapes import helper\n']], 'Imported name not found')
+  not([init, ['pkg/shapes.py', 'def __getattr__(name):\n    return name\n'], ['main.py', 'from pkg.shapes import anything\n']], 'Imported name not found')
+  not([init, ['pkg/shapes.py', 'type Point = tuple[int, int]\nA = B = 1\n'], ['main.py', 'from pkg.shapes import Point, A, B\n']], 'Imported name not found')
+  not([init, shapes, ['main.py', 'from logging import getLogger\nimport json\n'], ['logging.py', 'x = 1'], ['json.py', 'y = 2']], 'Imported name not found')
+  // A package may hold compiled modules the review cannot see: only a near miss is reported.
+  not([['pkg/__init__.py', 'from .shapes import area\n'], shapes, ['main.py', 'from pkg import _speedups\n']], 'Imported name not found')
+  has([['pkg/__init__.py', 'from .shapes import area\n'], shapes, ['main.py', 'from pkg import aera\n']], 'main.py', 'Imported name not found')
+  // Calls into other files
+  has([init, shapes, ['main.py', 'from pkg.shapes import area\narea(1, 2, 3)']], 'main.py', 'Too many arguments')
+  has([init, shapes, ['main.py', 'from pkg.shapes import scale\nscale()']], 'main.py', 'Missing argument')
+  has([init, shapes, ['main.py', 'from pkg.shapes import scale\nscale(1, factr=2)']], 'main.py', 'Unknown keyword argument')
+  has([init, shapes, ['main.py', 'import pkg.shapes as sh\nsh.area(1)']], 'main.py', 'Missing argument')
+  has([init, shapes, ['main.py', 'from pkg import shapes\nshapes.area(1, 2, 3)']], 'main.py', 'Too many arguments')
+  has([init, shapes, ['main.py', 'from pkg.shapes import Box\nBox(1)']], 'main.py', 'Missing argument')
+  not([init, shapes, ['main.py', 'from pkg.shapes import area, scale\narea(1, 2)\nscale(1, factor=3)\narea(*pair)\narea(\n    1,  # first\n    2,  # second\n)']], 'Too many arguments')
+  not([init, shapes, ['main.py', 'from pkg.shapes import scale\nscale(lambda a, b: a + b)\nscale(x for x, y in pairs)']], 'Too many arguments')
+  not([init, shapes, ['test_main.py', 'import pytest\nfrom pkg.shapes import area\nwith pytest.raises(TypeError):\n    area(1)']], 'Missing argument')
+  not([init, shapes, ['main.py', 'from pkg.shapes import area\narea = lambda *a: 0\narea(1, 2, 3)']], 'Too many arguments')
+  not([init, ['pkg/shapes.py', 'import functools\n@functools.cache\ndef area(width, height):\n    return 1\n'], ['main.py', 'from pkg.shapes import area\narea(1, 2, 3)']], 'Too many arguments')
+  not([init, ['pkg/shapes.py', 'class Base:\n    def __init__(self, a, b): pass\nclass Box(\n    Base,\n):\n    pass\n'], ['main.py', 'from pkg.shapes import Box\nBox(1, 2)']], 'Too many arguments')
+  const swap = run([init, shapes, ['main.py', 'from pkg.shapes import area\nheight, width = 1, 2\narea(height, width)']]).find(n => n.ml)
+  assert.ok(swap && swap.reason.includes('pkg/shapes.py, line 1')); assert.deepEqual(swap.related.map(r => r.path), ['pkg/shapes.py'])
+  not([init, shapes, ['main.py', 'from pkg.shapes import area\nclass V:\n    def __rmul__(self, width):\n        height = 2\n        return area(height, width)']], 'Arguments may be reversed')
+  // JavaScript and TypeScript
+  const math = ['src/math.ts', 'export function copy(source: string, target: string) { return target }\nexport const total = (price, quantity) => price * quantity\nexport type Money = number\n']
+  has([math, ['src/index.ts', "import {copy, totl} from './math'\n"]], 'src/index.ts', 'Imported name not found')
+  has([math, ['src/index.ts', "import main from './math'\n"]], 'src/index.ts', 'No default export')
+  not([math, ['src/index.ts', "import {copy, total, type Money} from './math.js'\nimport {x} from 'some-package'\n"]], 'Imported name not found')
+  not([math, ['src/all.ts', "export * from './math'\n"], ['src/index.ts', "import {copy} from './all'\n"]], 'Imported name not found')
+  has([math, ['src/index.ts', "import {copy} from './math'\ncopy(target, source)"]], 'src/index.ts', 'Arguments may be reversed')
+  has([math, ['src/index.ts', "import * as m from './math'\nm.total(quantity, price)"]], 'src/index.ts', 'Arguments may be reversed')
+  has([['lib/b.js', 'function make() {}\nmodule.exports = {make}\n'], ['lib/a.js', "const {make, other} = require('./b')\n"]], 'lib/a.js', 'Imported name not found')
+  not([['lib/b.js', "for (const k of ks) module.exports[k] = 1\n"], ['lib/a.js', "const {make} = require('./b')\n"]], 'Imported name not found')
+  not([['lib/b.js', 'module.exports = function () {}\n'], ['lib/a.js', "const {make} = require('./b')\nconst {x} = require('./b').y\n"]], 'Imported name not found')
+  // Java: constructors and static methods of classes in other files
+  has([['src/a/Box.java', 'package a;\npublic class Box {\n  public Box(int width, int height) {}\n}'], ['src/a/Main.java', 'package a;\nclass Main {\n  void f(int width, int height) { new Box(height, width); }\n}']], 'src/a/Main.java', 'Arguments may be reversed')
+  // Circular imports, one note per cycle with every file named
+  const cycle = run([init, ['pkg/a.py', 'from . import b\n'], ['pkg/b.py', 'from .c import x\n'], ['pkg/c.py', 'from .a import y\nx = 1'], ['other/a.py', 'import json']]).filter(n => n.rule === 'import-cycle')
+  assert.equal(cycle.length, 1); assert.ok(cycle[0].reason.includes('a.py → b.py → c.py → a.py'), cycle[0].reason)
+  not([init, ['pkg/a.py', 'def f():\n    from . import b\n'], ['pkg/b.py', 'from . import a\n']], 'Circular import')
+  // Incremental: editing one file re-reads only that file, and the link follows the edit.
+  const s = PerchEngine.session(), files = [init, shapes, ['main.py', 'from pkg.shapes import area\narea(1, 2)']].map(([path, text]) => ({path, text}))
+  assert.equal(s.review(files).notes.filter(n => n.rule === 'cross-file-arg-count').length, 0)
+  const r = s.review(files.map(f => f.path === 'pkg/shapes.py' ? {...f, text: 'def area(width):\n    return width\n'} : f))
+  assert.equal(r.analyzed, 1); assert.equal(r.notes.filter(n => n.rule === 'cross-file-arg-count').length, 1)
 })
 
 // ---- v0.2 behaviour kept

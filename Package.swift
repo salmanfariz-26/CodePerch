@@ -15,7 +15,7 @@ let package = Package(
         + (FileManager.default.fileExists(atPath: "dist") ? ["dist"] : []),
       sources: ["Sources/PerchCore"],
       resources: [.copy("docs/pairs.js"), .copy("docs/model.js"), .copy("docs/engine.js"),
-                  .copy("docs/vendor/acorn.js"), .copy("docs/structure.js")]),
+                  .copy("docs/vendor/acorn.js"), .copy("docs/structure.js"), .copy("docs/project.js")]),
     .executableTarget(name: "CodePerch", dependencies: ["PerchCore"]),
     .executableTarget(
       name: "PerchChecks", dependencies: ["PerchCore"], path: "Tests/PerchCoreTests"),

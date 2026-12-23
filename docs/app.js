@@ -107,7 +107,7 @@ function detail(panel,n){
     panel.append(empty);return
   }
   const head=el('div','head'), copy=button('Copy note','copy',async()=>{
-    const text=[n.path+':'+n.line,n.title,n.reason,n.action,n.suggestion].filter(Boolean).join('\n')
+    const text=[n.path+':'+n.line,n.title,n.reason,n.action,n.suggestion,...(n.related||[]).map(r=>'See '+r.path+':'+r.line)].filter(Boolean).join('\n')
     try{await navigator.clipboard.writeText(text);copy.textContent='Copied'}
     catch{window.prompt('Copy this note',text)}
     setTimeout(()=>copy.replaceChildren(icon('copy'),'Copy note'),1500)
@@ -132,7 +132,19 @@ function detail(panel,n){
   }
   const apply=el('h3','apply',ideas?'How to try it':'Suggested fix')
   apply.prepend(icon(ideas?'feature':'check'))
-  body.append(src,apply,el('p','',n.action))
+  body.append(src)
+  // The other file this finding depends on: the definition, the module or the next import in a cycle.
+  for(const r of (n.related||[]).slice(0,2)){
+    const file=sources.find(s=>s.path===r.path)
+    if(!file)continue
+    const rl=file.text.split(/\r\n?|\n/), box=el('div','source linked'), from=Math.max(0,Math.min(r.line-2,rl.length-5))
+    const cap=el('p','linked-cap');cap.append(icon('file',15),el('span','',r.label+'  ·  Line '+r.line))
+    for(let i=from;i<Math.min(from+5,rl.length);i++){
+      const div=el('div','line'+(i+1===r.line?' hit':''));div.append(el('b','',i+1));highlight(div,rl[i]);box.append(div)
+    }
+    body.append(cap,box)
+  }
+  body.append(apply,el('p','',n.action))
   if(n.suggestion)body.append(el('div','patch',n.suggestion))
   const bottom=el('div','bottom'), tools=el('div','tools')
   tools.append(button('Previous','left',()=>navigate(-1),true),el('span','',(visible.indexOf(n)+1)+' of '+visible.length),button('Next','right',()=>navigate(1),true))
@@ -170,7 +182,7 @@ function analyze(input,skipped=0,partial=false){
     notes=data.notes.map(n=>({...n,code:files.get(n.path)[n.line-1]}))
     const count=[...files.values()].reduce((sum,l)=>sum+l.length,0)
     $('metrics').textContent=[input.length+(input.length===1?' file':' files'),count.toLocaleString()+' lines',
-      (data.elapsed<1?'<1':Math.round(data.elapsed))+' ms analysis',data.reused?data.reused+' unchanged':'',skipped?skipped+' skipped':''].filter(Boolean).join('  ·  ')
+      (data.elapsed<1?'<1':Math.round(data.elapsed))+' ms analysis',data.project&&data.project.resolved?data.project.resolved.toLocaleString()+(data.project.resolved===1?' import':' imports')+' linked':'',data.reused?data.reused+' unchanged':'',skipped?skipped+' skipped':''].filter(Boolean).join('  ·  ')
     notice(partial||data.limited?'Partial review. A scan limit was reached. Choose a smaller folder.':
       !input.length?'No supported source files could be read. See How it works for limits and exclusions.':'')
     render()

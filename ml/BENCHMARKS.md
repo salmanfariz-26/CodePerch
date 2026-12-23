@@ -1,4 +1,4 @@
-# Benchmark report (3.3)
+# Benchmark report (3.5)
 
 Every figure here is produced by a script in this repository and saved in `ml/results/`. Model accuracy is in the [model card](MODEL_CARD.md); this page covers the static checks and speed.
 
@@ -68,24 +68,76 @@ A manual read of the seeded sample found real defects among the logic findings, 
 
 Not measured: recall of the logic rules (no labelled set of these bug kinds exists in the corpora), and JavaScript, which the corpus does not contain; the JS rules are covered by the unit checks only.
 
+### Across files (3.5)
+
+Script: `ml/.venv/bin/python ml/pipeline/eval_project.py` (results in `ml/results/project.json`). Projects: the ten Python packages installed in `ml/.venv` (1.56 million lines), npm's own `lib` folder, the packages bundled inside npm with 8 or more source files, and the `zod` and `mongodb` sources from a local `node_modules`. Paths are relative to each project root, as a reviewer would open them.
+
+**Import resolution.** For every Python import, a reference resolver applies Python's file rules (packages, relative levels, `sys.path` at site-packages) and the result is compared with the engine's.
+
+| | Imports |
+| --- | --- |
+| In the project, engine found the same file | 12,611 (99.65%) |
+| In the project, engine did not resolve it | 37 |
+| In the project, statement not read | 7 |
+| Outside the project, engine agreed | 11,928 |
+| Outside the project, engine resolved it anyway | 1 |
+
+**Findings on the real code**, each checked by an oracle: the venv's Python (`importlib`, `hasattr`, `inspect.signature().bind`) for Python, Node's `require` for CommonJS.
+
+| Rule | Findings | Verdict |
+| --- | --- | --- |
+| Python imported name not found | 0 | |
+| Python call into another file (argument count) | 0 | |
+| JS imported name not found | 3 | all real: undici imports `kOriginalDispatch`, which `mock-symbols.js` never exports |
+| Circular import | 8 Python, 4 TypeScript | not an error by itself; rated *possible*, kind Cleanup |
+
+The first run had 28 false import findings and 13 false argument-count findings. Reading each one led to parser fixes (chained assignment, `type X =`, implicit module names, multi-line class bases, lambda and generator commas, multi-line strings, backslash-continued imports, ambiguous local aliases, vendored nested packages, compiled submodules). The 10 argument-count findings that were real all sat inside `pytest.raises(TypeError)` blocks, testing that the error happens, so those blocks are now skipped.
+
+**Recall on injected bugs.** Seeded (`random.Random(34)`), at most 40 per kind per project. A mutation counts as found when a note with the expected rule appears on the mutated line.
+
+| Injected bug | Found | Of | Recall |
+| --- | --- | --- | --- |
+| Python: misspell one imported name (drop or swap a letter) | 382 | 392 | 97.4% |
+| JS: misspell one imported name | 151 | 155 | 97.4% |
+| Python: add an argument to a call that already fills every parameter of a function in another file | 347 | 361 | 96.1% |
+
+The first version of the "extra argument" mutation added arguments to calls that still had optional parameters free, which is valid code; the mutation now only touches calls that are already full. A first rerun found 327; the 34 misses were mostly in large test files with more than 400 calls through imported names, where the engine stopped recording calls. The cap is now 5,000 per file. Misses left: calls inside f-strings and inside dictionary keys (`numpy.f2py`), calls nested inside a call through an object (`self.native.f(g(x, None))`), and names rebound later in the calling file, which are skipped on purpose.
+
+**Speed** (Node 26.5, Apple M5). Full review includes every in-file check; the link pass is the cross-file part.
+
+| Project | Files | Lines | Imports linked | Full review | Link pass | Re-review after one edit |
+| --- | --- | --- | --- | --- | --- | --- |
+| pip | 404 | 134,554 | 1,814 | 1,378 ms | 9.4 ms | 23.9 ms |
+| pygments | 343 | 128,789 | 846 | 732 ms | 6.0 ms | 23.8 ms |
+| narwhals | 170 | 57,081 | 1,244 | 614 ms | 9.3 ms | 16.7 ms |
+| scikit-learn | 675 | 392,350 | 3,659 | 5,377 ms | 94.5 ms | 261.8 ms |
+| SciPy | 984 | 531,394 | 2,848 | 14,005 ms | 65.1 ms | 140.5 ms |
+| npm bundled packages | 801 | 124,338 | 1,302 | 1,089 ms | 3.6 ms | 25.0 ms |
+| zod | 241 | 53,347 | 364 | 615 ms | 3.3 ms | 11.5 ms |
+| mongodb | 131 | 40,372 | 1,181 | 293 ms | 4.2 ms | 10.6 ms |
+
+The apps cap a folder at 400 files and 4 MB, so the largest projects here are beyond what they open at once; they are included to show how the link pass scales.
+
+**Limits.** JavaScript and TypeScript calls are checked by the model only, not for argument count (default parameters, overloads and rest parameters make arity unreliable without types). Java gets the model on constructors and static methods only. Compiled modules, generated code and names created at run time cannot be seen; those modules are skipped rather than guessed. Path aliases from `tsconfig.json` and package `exports` maps are not followed. Unused exports are not reported: in libraries most exports are used by other projects, so the finding would be noise.
+
 ## Speed and size
 
 Script: `node ml/benchmark.mjs [--base <git ref>]` (results in `benchmark.json`). Input: 26 real Python and Java files, 10,498 lines. Medians of 5 processes × 7 runs. Machine: Apple M5, 10 cores, 16 GB, Node 26.5, macOS. The baseline engine is loaded from git (v0.2, commit fbf9d89, by default; the 3.3 column comes from `--base` at the 3.3 merge).
 
-| | v0.2 | 3.3 | 3.4 | 3.4 with JS parser |
-| --- | --- | --- | --- | --- |
-| Cold start: new process, load scripts, first review | 29 ms | 33 ms | 34 ms | 35 ms |
-| of which script load | 0.6 ms | 1.2 ms | 1.5 ms | 3.7 ms |
-| Warm review, 10,498 lines | 6.7 ms | 23 ms | 34 ms | 35 ms |
-| Re-review after one file changed | n/a (always full) | 0.9 ms | **1.5 ms** (1 analysed, 25 reused) | 0.8 ms |
-| Findings on this input | 3 | 20 | 27 | 27 |
+| | v0.2 | 3.3 | 3.4 | 3.5 | 3.5 with JS parser |
+| --- | --- | --- | --- | --- | --- |
+| Cold start: new process, load scripts, first review | 29 ms | 33 ms | 34 ms | 35 ms | 37 ms |
+| of which script load | 0.6 ms | 1.2 ms | 1.5 ms | 2.1 ms | 4.5 ms |
+| Warm review, 10,498 lines | 6.7 ms | 23 ms | 34 ms | 39 ms | 38 ms |
+| Re-review after one file changed | n/a (always full) | 0.9 ms | 1.5 ms | **1.1 ms** (1 analysed, 25 reused) | 1.1 ms |
+| Findings on this input | 3 | 20 | 27 | 27 | 27 |
 | Model inference, features + score per pair | | 9.5 µs | 9.6 µs | |
 
 Timings vary by a few milliseconds between runs. The 3.4 structure pass costs about 0.8 ms per 1,000 lines on the full corpus.
 
 Node's own start-up is about 27 ms of each cold start. Heap figures move with garbage collection and are indicative only.
 
-Download size of the review code: v0.2 10.7 KB; 3.3 engine 50.8 KB + pairs 11.2 KB + model 3.6 KB; 3.4 adds structure.js, 31.4 KB. The JavaScript parser (acorn 8.19.2, 248.5 KB unminified) is loaded only when a `.js`, `.mjs` or `.cjs` file is reviewed.
+Download size of the review code: v0.2 10.7 KB; 3.3 engine 50.8 KB + pairs 11.2 KB + model 3.6 KB; 3.4 adds structure.js, 31.4 KB; 3.5 adds project.js, 43.6 KB. The JavaScript parser (acorn 8.19.2, 248.5 KB unminified) is loaded only when a `.js`, `.mjs` or `.cjs` file is reviewed.
 
 **What changed and why it is still fast.** 3.3 runs many more checks, which is why a full review costs 3.5 times as much. In the app that full cost is paid once: the worker stays alive and keeps a per-file cache keyed by a content hash, so while you edit, only the changed file is analysed again. The Mac app keeps one JavaScriptCore context for the same reason.
 
@@ -95,6 +147,7 @@ Download size of the review code: v0.2 10.7 KB; 3.3 engine 50.8 KB + pairs 11.2 
 ml/.venv/bin/python ml/pipeline/eval_rules.py
 ml/.venv/bin/python ml/pipeline/verify_argcount.py
 ml/.venv/bin/python ml/pipeline/eval_structure.py
+ml/.venv/bin/python ml/pipeline/eval_project.py
 node ml/benchmark.mjs
 ```
 

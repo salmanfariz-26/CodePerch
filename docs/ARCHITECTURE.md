@@ -7,6 +7,7 @@ CodePerch has one review engine, written in dependency-free JavaScript, and two 
               docs/pairs.js    argument-order features and inference
               docs/model.js    trained weights (data only)
               docs/structure.js  block structure: logic and complexity
+              docs/project.js    imports, exports and calls across files
               docs/vendor/acorn.js  JavaScript parser, loaded on demand
                      |
      +---------------+-------------------+------------------+
@@ -18,7 +19,7 @@ CodePerch has one review engine, written in dependency-free JavaScript, and two 
 
 ## The engine (`docs/engine.js`)
 
-`PerchEngine.session()` returns an object with `review(sources)`. For each `{path, text}` it hashes the text (FNV-1a plus length). Unchanged files reuse their cached findings; changed files are analysed again. It returns `{notes, limited, analyzed, reused}`. Repeated blocks across files are computed over the cached block hashes on every call.
+`PerchEngine.session()` returns an object with `review(sources)`. For each `{path, text}` it hashes the text (FNV-1a plus length). Unchanged files reuse their cached findings; changed files are analysed again. It returns `{notes, limited, analyzed, reused, project}`. Repeated blocks across files are computed over the cached block hashes on every call.
 
 Per file, in order:
 
@@ -28,7 +29,14 @@ Per file, in order:
 4. **Argument order (ML).** `PerchPairs.inspect` finds definitions and calls in the same file (Java: methods keyed by name and arity), scores up to 6 argument pairs per call and reports the best pair above the threshold.
 5. **Line rules.** 57 patterns for logic errors, missing edge cases, security, performance, cleanup and feature ideas. Each states its kind, severity, certainty, reason, why it matters, a suggested action and, where safe, a corrected line.
 6. **Structure (`docs/structure.js`).** For Python, JS/TS and Java the cleaned lines are turned into blocks: indentation with bracket continuation for Python, matched braces elsewhere. From those come functions and loops. Each function gets a branch count (1 + if, elif, for, while, except, case, catch, `and`/`or`/`&&`/`||`/`??`/`?:`, nested functions excluded), nesting depth and length. Loops give nested lookups with a growth estimate, triple nesting, reused loop variables and collections changed while looped over. Line patterns add always-true and always-false conditions, repeated if/elif conditions, switch fall-through, self-assignment, discarded results, float equality and exits inside `finally`. The engine calls `PerchStructure.analyze` only after the syntax check passes.
-7. **Limits and ranking.** At most 5 notes per rule and 40 per file. Notes are ranked by severity, then certainty, then model evidence.
+7. **Summary for linking (`docs/project.js`).** If the file parsed, `PerchProject.summarize` records what it defines and exports (with signatures), what it imports and binds, and its calls through imported names, and stores that in the cache with the findings.
+8. **Limits and ranking.** At most 5 notes per rule and 40 per file. Notes are ranked by severity, then certainty, then model evidence.
+
+After the per-file pass, `PerchProject.link` runs over every cached summary, so it costs nothing extra to re-read unchanged files:
+
+- **Resolve.** Python: relative imports exactly; absolute ones by dotted-path suffix, preferring the importer's own tree, never into a package nested inside another, never for a standard-library name. JS/TS: relative specifiers with extensions, `.js` to `.ts` and index files; star re-exports are followed. Java: package plus class name.
+- **Check.** Imported names against the target's names (open modules skipped; package `__init__` targets only for near-miss typos, since compiled submodules are invisible). Python calls against the definition's parameters. The argument-order model through `PerchPairs.judge`. Module-level import edges through Tarjan's algorithm for cycles.
+- **Report.** Cross-file notes carry `related: [{path, line, label}]`, the location of the definition, module or next import. At most 5 per rule per file. `project` in the result counts files, imports, imports resolved and calls checked.
 
 Kinds: Error, Security, Logic, Bug risk, Performance, Complexity, Cleanup and Feature (ideas).
 
@@ -56,7 +64,7 @@ Offline Python scripts build the dataset, train and compare models, and export `
 
 | Command | Covers |
 | --- | --- |
-| `node tests-web/checks.mjs` | Engine, model parity, syntax, every rule family with positive and negative cases, ranking, incremental cache, hostile input, folder scope |
+| `node tests-web/checks.mjs` | Engine, model parity, cross-file links (positive and negative cases, incremental re-link), syntax, every rule family with positive and negative cases, ranking, incremental cache, hostile input, folder scope |
 | `ml/.venv/bin/python -m pytest -q ml/tests` | Python features and parity with JavaScript |
 | `swift run PerchChecks` | Swift scanner, exclusions, shared engine in JavaScriptCore, Ollama citation checks |
 | `swift run CodePerch --check-ui` | Panel: watching, pause, compact alert, dismissal, demo, navigation, filters |

@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs'
 import '../../docs/pairs.js'
 import '../../docs/model.js'
 import '../../docs/structure.js'
+import '../../docs/project.js'
 import '../../docs/engine.js'
 const out = []
 for (const f of JSON.parse(readFileSync(process.argv[2], 'utf8'))) {
