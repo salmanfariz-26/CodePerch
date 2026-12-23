@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Review code on your device with a small ML model and fast local checks. Paste code or choose a folder. No account or Ollama needed.">
+<title>CodePerch · Local code review</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+<script src="scope.js" defer></script>
+<script src="demo.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap top">
+  <a class="brand" href="./"><img src="mark.svg" alt="" width="35" height="35">CodePerch</a>
+  <nav><button id="about" class="quiet" data-icon="shield">On device</button>
+  <a class="icon" aria-label="View source on GitHub" href="https://github.com/salmanfariz-26/CodePerch" target="_blank" rel="noopener noreferrer" data-icon="github"></a>
+  <button id="float" data-icon="float" hidden>Float</button></nav>
+</div></header>
+<main class="wrap">
+  <section class="intro">
+    <div><div class="row"><h1 id="name">Checkout demo</h1><span class="sample" id="sample">Sample</span></div>
+      <div class="metrics" id="metrics" role="status">Starting local review…</div></div>
+    <div class="actions">
+      <button id="watch" hidden></button>
+      <button id="paste" data-icon="paste">Paste code</button>
+      <button id="open" class="primary" data-icon="folder">Open folder</button>
+      <button id="more" class="icon" data-icon="more" title="More options" aria-label="More options" aria-expanded="false"></button>
+      <div id="menu" hidden>
+        <button id="files" data-icon="file">Select files</button>
+        <button id="try" data-icon="refresh">Load sample</button>
+        <button id="clear" data-icon="close">Clear workspace</button>
+      </div>
+      <input type="file" multiple webkitdirectory id="folder" hidden>
+      <input type="file" multiple id="upload" hidden>
+    </div>
+  </section>
+  <p id="notice" role="alert" hidden></p>
+  <div class="workspace">
+    <aside>
+      <div class="tabs"><button id="issues">Findings <span></span></button><button id="ideas">Ideas <span></span></button>
+        <label class="filter" title="Filter"><span data-icon="filter"></span><select aria-label="Filter findings" id="filter"><option>All findings</option><option>Bug risk</option><option>Performance</option><option>Cleanup</option><option>ML only</option></select></label>
+      </div>
+      <div id="list"></div><button id="restore" class="quiet" hidden></button>
+    </aside>
+    <article id="detail" aria-live="polite"></article>
+  </div>
+  <footer><span data-icon="lock">Your code stays in this browser.</span><button id="how" class="quiet" data-icon="info">How it works</button></footer>
+</main>
+<dialog id="input"><div class="row"><h2>Paste code</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
+<label for="language">Language</label>
+<select id="language"><option value="tsx">TypeScript / TSX</option><option value="jsx">JavaScript / JSX</option><option value="py">Python</option><option value="swift">Swift</option><option value="java">Java</option><option value="kt">Kotlin</option><option value="cs">C#</option><option value="rs">Rust</option></select>
+<textarea id="code" rows="11" placeholder="Paste a function and its callers here…" aria-label="Code to review" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+<div class="row"><small>128 KB maximum</small><button class="primary" id="run">Review code</button></div>
+</dialog>
+<dialog id="info"><div class="row"><h2>How CodePerch works</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
+<p><b>Local review.</b> Open a source folder, choose files under ••• or paste code. This page processes files in memory. It doesn’t upload or run them. No account, model server or API key is needed.</p>
+<p><b>What’s learned?</b> A small logistic regression model looks for reversed arguments in simple two-argument JavaScript, TypeScript and Python calls. Other checks and ideas use patterns. Every suggestion needs your judgment.</p>
+<p><b>Coverage.</b> JS, TS, JSX, TSX and Python have the most checks. Swift, Kotlin, Java, C# and Rust have limited checks. A clean review can still miss bugs.</p>
+<p><b>Scope.</b> Up to 400 files, 128 KB each, 4 MB total and 12,000 entries. Hidden files, common build folders and some secret patterns are skipped. A root .perchignore supports exact relative paths. Git ignores are not applied.</p>
+<p><b>Live features.</b> Supported desktop browsers can watch a folder while this page is open and float a review above your editor. Other browsers review a snapshot. Select the folder again to refresh.</p>
+</dialog>
+</body></html>

@@ -1,0 +1,241 @@
+'use strict'
+const $=id=>document.getElementById(id)
+const shapes={
+  shield:'M12 3 4 6v6q0 6 8 10 8-4 8-10V6z M8.5 12l2.5 2.5 5-5',
+  github:'M9 22v-4c-5 1-5-2-7-3m14 7v-4a4 4 0 0 0-1-3c3-.5 6-1.5 6-6a5 5 0 0 0-1.5-4 5 5 0 0 0-.2-3L15 3.5a12 12 0 0 0-6 0L5 2a5 5 0 0 0 0 3 5 5 0 0 0-1.5 4q0 5 6 6a4 4 0 0 0-1 3',
+  float:'M20 9V4H3v15h6 M12 12h10v9H12z M6 7l3 3m-3 0h3V7',
+  paste:'M8 5H5v16h14V5h-3 M8 3h8v5H8z M9 13h6m-6 4h4',
+  folder:'M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z M2 10h20',
+  more:'M5 12h.4m6.4 0h.4m6.4 0h.4',file:'M5 3h9l5 5v13H5z M14 3v6h5',
+  refresh:'M20 10a8 8 0 1 0-1 7 M20 4v6h-6', close:'M6 6l12 12M6 18 18 6',
+  filter:'M3 8h4m4 0h10M3 16h10m4 0h4 M7 6h4v4H7z M13 14h4v4h-4z',
+  lock:'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+  info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 11v5m0-9v.1',
+  risk:'M12 3 2 20h20z M12 9v4m0 3v.25',
+  speed:'M13 2 4 14h7l-1 8 10-12h-8z',
+  cleanup:'M4 18l10-10 5 5-8 8H7z M16 10l6-7M4 7h6M7 4v6 M16 20h5',
+  feature:'M9 17q0-2-2-4a7 7 0 1 1 10 0q-2 2-2 4z M10 21h4',
+  check:'M4 12l5 5L20 6',copy:'M8 8h13v13H8z M4 16H3V3h13v1',
+  left:'M15 6l-6 6 6 6',right:'M9 6l6 6-6 6'
+}
+function icon(name,size=17){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  const path=document.createElementNS(svg.namespaceURI,'path')
+  for(const [k,v] of Object.entries({width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':name==='more'?3:1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})) svg.setAttribute(k,v)
+  path.setAttribute('d',shapes[name]);svg.append(path)
+  return svg
+}
+for(const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon,el.dataset.icon==='github'?21:17))
+function el(tag,cls='',label=''){
+  const e=document.createElement(tag)
+  e.className=cls;e.textContent=label
+  return e
+}
+function button(label,shape,action,short=false){
+  const b=el('button',short?'icon':'quiet',short?'':label)
+  b.title=label;b.setAttribute('aria-label',label);b.prepend(icon(shape));b.onclick=action
+  return b
+}
+const colors={'Bug risk':'risk',Performance:'speed',Cleanup:'cleanup',Feature:'feature'}
+let handle=null, cache=new Map(), epoch=0, worker, busy=false, paused=false, pip=null
+let notes=[], sources=[], muted=new Set(), ideas=false, active='', visible=[]
+const key=n=>JSON.stringify([n.path,n.line,n.title,n.code])
+function notice(message=''){$('notice').textContent=message;$('notice').hidden=!message}
+function navigate(dir){
+  if(!visible.length)return
+  active=key(visible[(visible.findIndex(n=>key(n)===active)+dir+visible.length)%visible.length])
+  render()
+  document.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'})
+}
+function render(){
+  const remaining=notes.filter(n=>!muted.has(key(n)))
+  const count=remaining.filter(n=>n.kind==='Feature').length
+  $('ideas').querySelector('span').textContent=count
+  $('issues').querySelector('span').textContent=remaining.length-count
+  $('ideas').setAttribute('aria-pressed',ideas);$('issues').setAttribute('aria-pressed',!ideas)
+  $('filter').parentElement.hidden=ideas
+  $('filter').parentElement.classList.toggle('active',$('filter').selectedIndex>0)
+  visible=remaining.filter(n=>ideas?n.kind==='Feature':n.kind!=='Feature' &&
+    (!$('filter').selectedIndex || $('filter').value===n.kind || ($('filter').value==='ML only' && n.ml)))
+  const current=visible.find(n=>key(n)===active)||visible[0]
+  active=current?key(current):''
+  const list=$('list'), scroll=list.scrollTop
+  list.replaceChildren()
+  for(const n of visible){
+    const color=colors[n.kind]
+    const b=el('button','note'), glyph=el('span','glyph '+color), text=el('div')
+    glyph.append(icon(color,18))
+    text.append(el('strong','',n.title),el('small','',n.path.split('/').pop()+' · '+n.line))
+    b.append(glyph,text)
+    if(n.ml)b.append(el('span','machine','ML'))
+    b.setAttribute('aria-current',n===current)
+    b.onclick=()=>{active=key(n);render();if(innerWidth<781)$('detail').scrollIntoView({block:'nearest'})}
+    list.append(b)
+  }
+  list.scrollTop=scroll
+  $('restore').hidden=!muted.size
+  $('restore').textContent='Restore dismissed ('+muted.size+')'
+  detail($('detail'),current)
+  if(pip && !pip.closed) detail(pip.document.querySelector('article'),current)
+}
+function highlight(div,line){
+  for(const s of line.split(/(\b(?:function|export|return|type|const|let|def|try|catch|except|class|throw|new|import|from|if|else|async|await|number|string|boolean|void)\b|"[^"]*"|'[^']*')/g).entries()){
+    const [i,t]=s
+    if(i%2) div.append(el('span',/^['"]/.test(t)?'str':/^(number|string|boolean|void)$/.test(t)?'type':'kw',t))
+    else div.append(t)
+  }
+}
+function detail(panel,n){
+  panel.replaceChildren()
+  if(!n){
+    const empty=el('div','empty')
+    empty.append(icon('shield',32),el('h2','',!sources.length?'Ready for code':ideas?'No ideas here':'No matching findings'),
+      el('p','',!sources.length?'Paste code, open a project or load the sample.':'These checks cover specific patterns. Keep testing your code.'))
+    panel.append(empty);return
+  }
+  const head=el('div','head'), copy=button('Copy note','copy',async()=>{
+    const text=[n.path+':'+n.line,n.title,n.reason,n.action,n.suggestion].filter(Boolean).join('\n')
+    try{await navigator.clipboard.writeText(text);copy.textContent='Copied'}
+    catch{window.prompt('Copy this note',text)}
+    setTimeout(()=>copy.replaceChildren(icon('copy'),'Copy note'),1500)
+  })
+  head.append(icon('file'),el('span','path',n.path+'  ·  Line '+n.line),copy)
+  const body=el('div','content'), tags=el('div','badges'), color=colors[n.kind], tag=el('span','tag '+color,n.kind)
+  tag.prepend(icon(color,14));tags.append(tag)
+  if(n.ml)tags.append(el('span','machine','ML prediction'))
+  body.append(tags,el('h2','',n.title),el('p','',n.reason))
+  const src=el('div','source')
+  const lines=sources.find(s=>s.path===n.path).text.split(/\r\n?|\n/)
+  const start=Math.max(0,Math.min(n.line-4,lines.length-7))
+  for(let i=start;i<Math.min(start+7,lines.length);i++){
+    const div=el('div','line'+(i+1===n.line?' hit':''))
+    div.append(el('b','',i+1));highlight(div,lines[i]);src.append(div)
+  }
+  const apply=el('h3','apply',ideas?'How to try it':'Suggested fix')
+  apply.prepend(icon(ideas?'feature':'check'))
+  body.append(src,apply,el('p','',n.action))
+  if(n.suggestion)body.append(el('div','patch',n.suggestion))
+  const bottom=el('div','bottom'), tools=el('div','tools')
+  tools.append(button('Previous','left',()=>navigate(-1),true),el('span','',(visible.indexOf(n)+1)+' of '+visible.length),button('Next','right',()=>navigate(1),true))
+  bottom.append(button('Dismiss','close',()=>{muted.add(key(n));render()}),tools)
+  panel.append(head,body,bottom)
+}
+function watchLabel(){
+  $('watch').hidden=!handle
+  $('watch').textContent=paused?'Resume':'Watching'
+  $('watch').title=paused?'Resume automatic review':'Pause automatic review'
+}
+function reset(name, demo=false){
+  epoch++;worker?.terminate();handle=null;busy=false;paused=false
+  cache.clear();sources=[];notes=[];muted.clear();active='';ideas=false
+  $('filter').selectedIndex=0;$('name').textContent=name;$('sample').hidden=!demo
+  $('code').value='';$('metrics').textContent='Reading locally…'
+  watchLabel();notice();render()
+}
+function failure(err){
+  busy=false;paused=true;cache.clear();sources=[];notes=[];muted.clear();render();watchLabel()
+  $('metrics').textContent='Review paused'
+  notice('Could not finish this review. '+err.message+' Select the project again or try pasting a smaller sample.')
+}
+function analyze(input,skipped=0,partial=false){
+  busy=true
+  const token=epoch
+  worker?.terminate()
+  worker=new Worker('reviewer.js')
+  worker.onerror=e=>{if(epoch===token) failure(e)}
+  worker.onmessage=({data})=>{
+    if(epoch!==token)return
+    worker.terminate();busy=false
+    sources=input
+    const files=new Map(input.map(s=>[s.path,s.text.split(/\r\n?|\n/)]))
+    notes=data.notes.map(n=>({...n,code:files.get(n.path)[n.line-1]}))
+    const ids=new Set(notes.map(key))
+    muted=new Set([...muted].filter(k=>ids.has(k)))
+    const count=[...files.values()].reduce((sum,l)=>sum+l.length,0)
+    $('metrics').textContent=[input.length+(input.length===1?' file':' files'),count.toLocaleString()+' lines',
+      (data.elapsed<1?'<1':Math.round(data.elapsed))+' ms analysis',skipped?skipped+' skipped':''].filter(Boolean).join('  ·  ')
+    notice(partial||data.limited?'Partial review. A scan limit was reached. Choose a smaller folder.':
+      !input.length?'No supported source files could be read. See How it works for limits and exclusions.':'')
+    render()
+  }
+  worker.postMessage(input)
+}
+async function load(input,mode,refresh=false){
+  const token=epoch
+  busy=true
+  try{
+    const next=await PerchScope.collect(input,mode,cache)
+    if(epoch!==token)return
+    const unchanged=refresh && sources.length>0 && sources.length===next.sources.length &&
+      next.sources.every((s,i)=>sources[i].path===s.path && sources[i].text===s.text)
+    cache=next.cache
+    if(unchanged){busy=false;return}
+    analyze(next.sources,next.skipped,next.limited)
+  } catch(e){if(epoch===token)failure(e)}
+}
+$('open').onclick=async()=>{
+  if(!window.showDirectoryPicker){$('folder').click();return}
+  try{
+    const dir=await window.showDirectoryPicker({mode:'read'})
+    reset(dir.name);handle=dir;watchLabel();load(dir,'watch')
+  }catch(e){if(e.name!=='AbortError')$('folder').click()}
+}
+$('watch').onclick=()=>{paused=!paused;watchLabel();if(!paused&&!busy)load(handle,'watch',true)}
+setInterval(()=>{if(handle && !paused && !busy)load(handle,'watch',true)},5000)
+for(const id of ['folder','upload']){
+  $(id).onchange=()=>{
+    const files=Array.from($(id).files)
+    $(id).value=''
+    if(!files.length)return
+    const folder=id==='folder'
+    if(!folder && new Set(files.map(f=>f.name)).size!==files.length){
+      notice('Some files share a name. Open their parent folder instead.');return
+    }
+    reset(folder?files[0].webkitRelativePath.split('/')[0]:(files.length===1?files[0].name:'Selected files'))
+    load(files,id)
+  }
+}
+$('paste').onclick=()=>{$('input').showModal();$('code').focus()}
+$('run').onclick=()=>{
+  const text=$('code').value
+  if(!text.trim()||new Blob([text]).size>128000 || text.split('\n').length>12000 || text.split('\n').some(l=>l.length>1800)){
+    $('code').setCustomValidity('Enter code up to 128 KB, 12,000 lines and 1,800 characters per line.')
+    $('code').reportValidity();return
+  }
+  $('input').close();reset('Pasted code')
+  analyze([{path:'snippet.'+$('language').value,text}])
+}
+$('code').oninput=()=>$('code').setCustomValidity('')
+$('input').onclose=()=>{$('code').value='';$('code').setCustomValidity('')}
+$('files').onclick=()=>$('upload').click()
+$('more').onclick=()=>{$('menu').hidden=!$('menu').hidden;$('more').setAttribute('aria-expanded',!$('menu').hidden)}
+document.addEventListener('click',e=>{if(!$('more').contains(e.target)&&!$('menu').hidden)$('more').click()})
+$('clear').onclick=()=>{reset('New review');$('metrics').textContent='No files selected'}
+$('try').onclick=()=>{reset('Checkout demo',true);analyze(sample)}
+$('issues').onclick=()=>{ideas=false;render()}
+$('ideas').onclick=()=>{ideas=true;render()}
+$('filter').onchange=render
+$('restore').onclick=()=>{muted.clear();render()}
+$('about').onclick=$('how').onclick=()=>$('info').showModal()
+for(const close of document.querySelectorAll('.close'))close.onclick=()=>close.closest('dialog').close()
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('menu').hidden)$('more').click()
+  if(document.querySelector('dialog[open]')||e.target.tagName==='SELECT')return
+  if(e.key==='ArrowLeft')navigate(-1)
+  if(e.key==='ArrowRight')navigate(1)
+})
+$('float').hidden=!window.documentPictureInPicture
+$('float').onclick=async()=>{
+  if(pip && !pip.closed){pip.close();return}
+  try{
+    pip=await documentPictureInPicture.requestWindow({width:420,height:575})
+    const link=pip.document.createElement('link')
+    link.rel='stylesheet';link.href=new URL('style.css',location.href).href
+    pip.document.head.append(link)
+    pip.document.body.className='float'
+    pip.document.body.append(el('article'))
+    pip.addEventListener('pagehide',()=>{pip=null},{once:true})
+    render()
+  }catch{notice('This browser could not open the floating window. You can still review here.')}
+}
+$('try').click()
