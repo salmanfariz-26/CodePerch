@@ -1,0 +1,799 @@
+{
+ "examples": {
+  "train": {
+   "corpus": 46827,
+   "synthetic": 46827,
+   "realbug": 89,
+   "realfix": 89
+  },
+  "val": {
+   "corpus": 11325,
+   "synthetic": 11325,
+   "realbug": 22,
+   "realfix": 22
+  },
+  "test": {
+   "corpus": 9944,
+   "synthetic": 9944,
+   "realbug": 9,
+   "realfix": 9
+  }
+ },
+ "projects": {
+  "train": 619,
+  "val": 128,
+  "test": 117
+ },
+ "target_fpr": 0.001,
+ "models": {
+  "A shipped v0.2": {
+   "threshold": 0.83,
+   "val_real": {
+    "tp": 3,
+    "fp": 1,
+    "fn": 19,
+    "tn": 21,
+    "accuracy": 0.5455,
+    "precision": 0.75,
+    "recall": 0.1364,
+    "f1": 0.2308,
+    "fpr": 0.04545
+   },
+   "val_real_auc": 0.7293,
+   "val_synthetic": {
+    "tp": 3439,
+    "fp": 3,
+    "fn": 7886,
+    "tn": 11322,
+    "accuracy": 0.6517,
+    "precision": 0.9991,
+    "recall": 0.3037,
+    "f1": 0.4658,
+    "fpr": 0.00026
+   },
+   "val_synthetic_auc": 0.9397
+  },
+  "B old features, retrained LR": {
+   "threshold": 0.997658,
+   "val_real": {
+    "tp": 4,
+    "fp": 1,
+    "fn": 18,
+    "tn": 21,
+    "accuracy": 0.5682,
+    "precision": 0.8,
+    "recall": 0.1818,
+    "f1": 0.2963,
+    "fpr": 0.04545
+   },
+   "val_real_auc": 0.814,
+   "val_synthetic": {
+    "tp": 3547,
+    "fp": 2,
+    "fn": 7778,
+    "tn": 11323,
+    "accuracy": 0.6565,
+    "precision": 0.9994,
+    "recall": 0.3132,
+    "f1": 0.4769,
+    "fpr": 0.00018
+   },
+   "val_synthetic_auc": 0.9545
+  },
+  "C v3.3 features, LR": {
+   "threshold": 0.99795,
+   "val_real": {
+    "tp": 4,
+    "fp": 0,
+    "fn": 18,
+    "tn": 22,
+    "accuracy": 0.5909,
+    "precision": 1.0,
+    "recall": 0.1818,
+    "f1": 0.3077,
+    "fpr": 0.0
+   },
+   "val_real_auc": 0.8564,
+   "val_synthetic": {
+    "tp": 4594,
+    "fp": 8,
+    "fn": 6731,
+    "tn": 11317,
+    "accuracy": 0.7025,
+    "precision": 0.9983,
+    "recall": 0.4057,
+    "f1": 0.5769,
+    "fpr": 0.00071
+   },
+   "val_synthetic_auc": 0.9494
+  },
+  "D v3.3 features, MLP 16": {
+   "threshold": 0.997034,
+   "val_real": {
+    "tp": 7,
+    "fp": 1,
+    "fn": 15,
+    "tn": 21,
+    "accuracy": 0.6364,
+    "precision": 0.875,
+    "recall": 0.3182,
+    "f1": 0.4667,
+    "fpr": 0.04545
+   },
+   "val_real_auc": 0.8419,
+   "val_synthetic": {
+    "tp": 4747,
+    "fp": 9,
+    "fn": 6578,
+    "tn": 11316,
+    "accuracy": 0.7092,
+    "precision": 0.9981,
+    "recall": 0.4192,
+    "f1": 0.5904,
+    "fpr": 0.00079
+   },
+   "val_synthetic_auc": 0.9497
+  },
+  "E v3.3 features, boosted trees": {
+   "threshold": 0.99582,
+   "val_real": {
+    "tp": 4,
+    "fp": 0,
+    "fn": 18,
+    "tn": 22,
+    "accuracy": 0.5909,
+    "precision": 1.0,
+    "recall": 0.1818,
+    "f1": 0.3077,
+    "fpr": 0.0
+   },
+   "val_real_auc": 0.8543,
+   "val_synthetic": {
+    "tp": 4104,
+    "fp": 8,
+    "fn": 7221,
+    "tn": 11317,
+    "accuracy": 0.6808,
+    "precision": 0.9981,
+    "recall": 0.3624,
+    "f1": 0.5317,
+    "fpr": 0.00071
+   },
+   "val_synthetic_auc": 0.9494
+  }
+ },
+ "train_seconds_all_models": 1.58,
+ "chosen": "D v3.3 features, MLP 16",
+ "test": {
+  "A shipped v0.2": {
+   "real": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 6,
+    "tn": 9,
+    "accuracy": 0.6667,
+    "precision": 1.0,
+    "recall": 0.3333,
+    "f1": 0.5,
+    "fpr": 0.0
+   },
+   "real_auc": 0.8148,
+   "synthetic": {
+    "tp": 2982,
+    "fp": 7,
+    "fn": 6962,
+    "tn": 9937,
+    "accuracy": 0.6496,
+    "precision": 0.9977,
+    "recall": 0.2999,
+    "f1": 0.4611,
+    "fpr": 0.0007
+   },
+   "synthetic_auc": 0.9331,
+   "by_language": {
+    "java": {
+     "tp": 1,
+     "fp": 0,
+     "fn": 6,
+     "tn": 7,
+     "accuracy": 0.5714,
+     "precision": 1.0,
+     "recall": 0.1429,
+     "f1": 0.25,
+     "fpr": 0.0
+    },
+    "python": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "tn": 2,
+     "accuracy": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "f1": 1.0,
+     "fpr": 0.0
+    }
+   },
+   "real_two_param_only": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 1,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0
+   }
+  },
+  "B old features, retrained LR": {
+   "real": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 6,
+    "tn": 9,
+    "accuracy": 0.6667,
+    "precision": 1.0,
+    "recall": 0.3333,
+    "f1": 0.5,
+    "fpr": 0.0
+   },
+   "real_auc": 0.8642,
+   "synthetic": {
+    "tp": 3131,
+    "fp": 7,
+    "fn": 6813,
+    "tn": 9937,
+    "accuracy": 0.6571,
+    "precision": 0.9978,
+    "recall": 0.3149,
+    "f1": 0.4787,
+    "fpr": 0.0007
+   },
+   "synthetic_auc": 0.9498,
+   "by_language": {
+    "java": {
+     "tp": 1,
+     "fp": 0,
+     "fn": 6,
+     "tn": 7,
+     "accuracy": 0.5714,
+     "precision": 1.0,
+     "recall": 0.1429,
+     "f1": 0.25,
+     "fpr": 0.0
+    },
+    "python": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "tn": 2,
+     "accuracy": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "f1": 1.0,
+     "fpr": 0.0
+    }
+   },
+   "real_two_param_only": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 1,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0
+   }
+  },
+  "C v3.3 features, LR": {
+   "real": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 6,
+    "tn": 9,
+    "accuracy": 0.6667,
+    "precision": 1.0,
+    "recall": 0.3333,
+    "f1": 0.5,
+    "fpr": 0.0
+   },
+   "real_auc": 0.9753,
+   "synthetic": {
+    "tp": 4100,
+    "fp": 9,
+    "fn": 5844,
+    "tn": 9935,
+    "accuracy": 0.7057,
+    "precision": 0.9978,
+    "recall": 0.4123,
+    "f1": 0.5835,
+    "fpr": 0.00091
+   },
+   "synthetic_auc": 0.9524,
+   "by_language": {
+    "java": {
+     "tp": 1,
+     "fp": 0,
+     "fn": 6,
+     "tn": 7,
+     "accuracy": 0.5714,
+     "precision": 1.0,
+     "recall": 0.1429,
+     "f1": 0.25,
+     "fpr": 0.0
+    },
+    "python": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "tn": 2,
+     "accuracy": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "f1": 1.0,
+     "fpr": 0.0
+    }
+   },
+   "real_two_param_only": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 1,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0
+   }
+  },
+  "D v3.3 features, MLP 16": {
+   "real": {
+    "tp": 4,
+    "fp": 0,
+    "fn": 5,
+    "tn": 9,
+    "accuracy": 0.7222,
+    "precision": 1.0,
+    "recall": 0.4444,
+    "f1": 0.6154,
+    "fpr": 0.0
+   },
+   "real_auc": 0.963,
+   "synthetic": {
+    "tp": 3887,
+    "fp": 4,
+    "fn": 6057,
+    "tn": 9940,
+    "accuracy": 0.6952,
+    "precision": 0.999,
+    "recall": 0.3909,
+    "f1": 0.5619,
+    "fpr": 0.0004
+   },
+   "synthetic_auc": 0.9523,
+   "by_language": {
+    "java": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 5,
+     "tn": 7,
+     "accuracy": 0.6429,
+     "precision": 1.0,
+     "recall": 0.2857,
+     "f1": 0.4444,
+     "fpr": 0.0
+    },
+    "python": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 0,
+     "tn": 2,
+     "accuracy": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "f1": 1.0,
+     "fpr": 0.0
+    }
+   },
+   "real_two_param_only": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 1,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0
+   }
+  },
+  "E v3.3 features, boosted trees": {
+   "real": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 6,
+    "tn": 9,
+    "accuracy": 0.6667,
+    "precision": 1.0,
+    "recall": 0.3333,
+    "f1": 0.5,
+    "fpr": 0.0
+   },
+   "real_auc": 0.9753,
+   "synthetic": {
+    "tp": 3288,
+    "fp": 2,
+    "fn": 6656,
+    "tn": 9942,
+    "accuracy": 0.6652,
+    "precision": 0.9994,
+    "recall": 0.3307,
+    "f1": 0.4969,
+    "fpr": 0.0002
+   },
+   "synthetic_auc": 0.9525,
+   "by_language": {
+    "java": {
+     "tp": 2,
+     "fp": 0,
+     "fn": 5,
+     "tn": 7,
+     "accuracy": 0.6429,
+     "precision": 1.0,
+     "recall": 0.2857,
+     "f1": 0.4444,
+     "fpr": 0.0
+    },
+    "python": {
+     "tp": 1,
+     "fp": 0,
+     "fn": 1,
+     "tn": 2,
+     "accuracy": 0.75,
+     "precision": 1.0,
+     "recall": 0.5,
+     "f1": 0.6667,
+     "fpr": 0.0
+    }
+   },
+   "real_two_param_only": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 1,
+    "tn": 1,
+    "accuracy": 0.5,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "fpr": 0.0
+   }
+  }
+ },
+ "calibration": {
+  "method": "Platt scaling on validation",
+  "a": 0.8976789701022226,
+  "b": 0.040016228186768726,
+  "test_ece_before": 0.0071,
+  "test_ece_after": 0.004,
+  "test_brier_after": 0.0813
+ },
+ "grouped_cv": {
+  "B old features, retrained LR": {
+   "real_bugs": 120,
+   "real_fixes": 120,
+   "bugs_flagged": 33,
+   "fixes_flagged": 9,
+   "recall": 0.275,
+   "recall_95ci": [
+    0.203,
+    0.361
+   ],
+   "precision_on_pairs": 0.7857,
+   "corpus_calls": 68096,
+   "corpus_flagged": 45,
+   "corpus_fpr": 0.00066,
+   "corpus_fpr_95ci": [
+    0.0,
+    0.001
+   ]
+  },
+  "C v3.3 features, LR": {
+   "real_bugs": 120,
+   "real_fixes": 120,
+   "bugs_flagged": 35,
+   "fixes_flagged": 11,
+   "recall": 0.2917,
+   "recall_95ci": [
+    0.218,
+    0.378
+   ],
+   "precision_on_pairs": 0.7609,
+   "corpus_calls": 68096,
+   "corpus_flagged": 65,
+   "corpus_fpr": 0.00095,
+   "corpus_fpr_95ci": [
+    0.001,
+    0.001
+   ]
+  },
+  "D v3.3 features, MLP 16": {
+   "real_bugs": 120,
+   "real_fixes": 120,
+   "bugs_flagged": 47,
+   "fixes_flagged": 11,
+   "recall": 0.3917,
+   "recall_95ci": [
+    0.309,
+    0.481
+   ],
+   "precision_on_pairs": 0.8103,
+   "corpus_calls": 68096,
+   "corpus_flagged": 72,
+   "corpus_fpr": 0.00106,
+   "corpus_fpr_95ci": [
+    0.001,
+    0.001
+   ]
+  },
+  "E v3.3 features, boosted trees": {
+   "real_bugs": 120,
+   "real_fixes": 120,
+   "bugs_flagged": 47,
+   "fixes_flagged": 11,
+   "recall": 0.3917,
+   "recall_95ci": [
+    0.309,
+    0.481
+   ],
+   "precision_on_pairs": 0.8103,
+   "corpus_calls": 68096,
+   "corpus_flagged": 78,
+   "corpus_fpr": 0.00115,
+   "corpus_fpr_95ci": [
+    0.001,
+    0.001
+   ]
+  },
+  "A shipped v0.2": {
+   "real_bugs": 120,
+   "real_fixes": 120,
+   "bugs_flagged": 30,
+   "fixes_flagged": 10,
+   "recall": 0.25,
+   "recall_95ci": [
+    0.181,
+    0.334
+   ],
+   "precision_on_pairs": 0.75,
+   "corpus_calls": 68096,
+   "corpus_flagged": 23,
+   "corpus_fpr": 0.00034,
+   "corpus_fpr_95ci": [
+    0.0,
+    0.001
+   ],
+   "note": "not retrained; scored on every project"
+  }
+ },
+ "matched_fpr_cv": {
+  "0.0003": {
+   "B old features, retrained LR": {
+    "real_bugs": 120,
+    "bugs_flagged": 26,
+    "fixes_flagged": 7,
+    "recall": 0.2167,
+    "recall_95ci": [
+     0.152,
+     0.299
+    ],
+    "corpus_fpr": 0.00038
+   },
+   "C v3.3 features, LR": {
+    "real_bugs": 120,
+    "bugs_flagged": 19,
+    "fixes_flagged": 7,
+    "recall": 0.1583,
+    "recall_95ci": [
+     0.104,
+     0.234
+    ],
+    "corpus_fpr": 0.00025
+   },
+   "D v3.3 features, MLP 16": {
+    "real_bugs": 120,
+    "bugs_flagged": 33,
+    "fixes_flagged": 9,
+    "recall": 0.275,
+    "recall_95ci": [
+     0.203,
+     0.361
+    ],
+    "corpus_fpr": 0.00046
+   },
+   "E v3.3 features, boosted trees": {
+    "real_bugs": 120,
+    "bugs_flagged": 32,
+    "fixes_flagged": 7,
+    "recall": 0.2667,
+    "recall_95ci": [
+     0.196,
+     0.352
+    ],
+    "corpus_fpr": 0.0004
+   }
+  },
+  "0.001": {
+   "B old features, retrained LR": {
+    "real_bugs": 120,
+    "bugs_flagged": 33,
+    "fixes_flagged": 9,
+    "recall": 0.275,
+    "recall_95ci": [
+     0.203,
+     0.361
+    ],
+    "corpus_fpr": 0.00066
+   },
+   "C v3.3 features, LR": {
+    "real_bugs": 120,
+    "bugs_flagged": 35,
+    "fixes_flagged": 11,
+    "recall": 0.2917,
+    "recall_95ci": [
+     0.218,
+     0.378
+    ],
+    "corpus_fpr": 0.00095
+   },
+   "D v3.3 features, MLP 16": {
+    "real_bugs": 120,
+    "bugs_flagged": 47,
+    "fixes_flagged": 11,
+    "recall": 0.3917,
+    "recall_95ci": [
+     0.309,
+     0.481
+    ],
+    "corpus_fpr": 0.00106
+   },
+   "E v3.3 features, boosted trees": {
+    "real_bugs": 120,
+    "bugs_flagged": 47,
+    "fixes_flagged": 11,
+    "recall": 0.3917,
+    "recall_95ci": [
+     0.309,
+     0.481
+    ],
+    "corpus_fpr": 0.00115
+   }
+  },
+  "0.002": {
+   "B old features, retrained LR": {
+    "real_bugs": 120,
+    "bugs_flagged": 50,
+    "fixes_flagged": 12,
+    "recall": 0.4167,
+    "recall_95ci": [
+     0.332,
+     0.506
+    ],
+    "corpus_fpr": 0.00178
+   },
+   "C v3.3 features, LR": {
+    "real_bugs": 120,
+    "bugs_flagged": 57,
+    "fixes_flagged": 11,
+    "recall": 0.475,
+    "recall_95ci": [
+     0.388,
+     0.564
+    ],
+    "corpus_fpr": 0.00206
+   },
+   "D v3.3 features, MLP 16": {
+    "real_bugs": 120,
+    "bugs_flagged": 58,
+    "fixes_flagged": 11,
+    "recall": 0.4833,
+    "recall_95ci": [
+     0.396,
+     0.572
+    ],
+    "corpus_fpr": 0.0022
+   },
+   "E v3.3 features, boosted trees": {
+    "real_bugs": 120,
+    "bugs_flagged": 59,
+    "fixes_flagged": 12,
+    "recall": 0.4917,
+    "recall_95ci": [
+     0.404,
+     0.58
+    ],
+    "corpus_fpr": 0.00241
+   }
+  },
+  "0.005": {
+   "B old features, retrained LR": {
+    "real_bugs": 120,
+    "bugs_flagged": 63,
+    "fixes_flagged": 14,
+    "recall": 0.525,
+    "recall_95ci": [
+     0.436,
+     0.612
+    ],
+    "corpus_fpr": 0.00485
+   },
+   "C v3.3 features, LR": {
+    "real_bugs": 120,
+    "bugs_flagged": 70,
+    "fixes_flagged": 12,
+    "recall": 0.5833,
+    "recall_95ci": [
+     0.494,
+     0.668
+    ],
+    "corpus_fpr": 0.00498
+   },
+   "D v3.3 features, MLP 16": {
+    "real_bugs": 120,
+    "bugs_flagged": 72,
+    "fixes_flagged": 12,
+    "recall": 0.6,
+    "recall_95ci": [
+     0.511,
+     0.683
+    ],
+    "corpus_fpr": 0.0052
+   },
+   "E v3.3 features, boosted trees": {
+    "real_bugs": 120,
+    "bugs_flagged": 72,
+    "fixes_flagged": 13,
+    "recall": 0.6,
+    "recall_95ci": [
+     0.511,
+     0.683
+    ],
+    "corpus_fpr": 0.00537
+   }
+  }
+ },
+ "false_alarm_table": [
+  [
+   0.999795,
+   1,
+   21269
+  ],
+  [
+   0.999795,
+   2,
+   21269
+  ],
+  [
+   0.999795,
+   3,
+   21269
+  ],
+  [
+   0.999749,
+   5,
+   21269
+  ],
+  [
+   0.999503,
+   8,
+   21269
+  ],
+  [
+   0.997438,
+   12,
+   21269
+  ]
+ ],
+ "export_bytes": 3625
+}

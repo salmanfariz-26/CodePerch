@@ -33,9 +33,13 @@ extension AppDelegate {
     precondition(state.all.isEmpty)
     state.demo()
     try await waitForScan()
-    precondition(state.report.sources.count == 2 && state.all.count == 4)
+    precondition(state.report.sources.count == 2 && state.all.count == 6)
+    let second = state.visible[1].id
     state.navigate(1)
-    precondition(state.active?.kind == .speed)
+    precondition(state.active?.id == second)
+    state.filter = .speed
+    precondition(state.visible.count == 1 && state.active?.kind == .speed)
+    state.filter = nil
     print("Pause, watch, compact alert, dismiss, demo and navigation passed.")
     if realAI {
       state.runReview()

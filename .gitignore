@@ -3,3 +3,8 @@
 .DS_Store
 dist/
 *.xcuserstate
+ml/data/raw/
+ml/.venv/
+__pycache__/
+ml/data/candidates.jsonl
+.playwright-mcp/

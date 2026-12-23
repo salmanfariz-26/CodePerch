@@ -1,0 +1,68 @@
+{
+ "machine": {
+  "cpu": "Apple M5",
+  "cores": 10,
+  "memoryGB": 16,
+  "node": "v26.5.0",
+  "platform": "darwin"
+ },
+ "input": {
+  "source": "real Python and Java files from the fetched corpus",
+  "files": 26,
+  "lines": 10498
+ },
+ "model": {
+  "kind": "mlp",
+  "featureAndScoreMicroseconds": 9.538,
+  "checksum": true
+ },
+ "sizeBytes": {
+  "model": 3625,
+  "pairs": 11226,
+  "engine": 50800,
+  "acorn": 248507,
+  "v02": 10670
+ },
+ "v02": {
+  "processStartMs": 27.37,
+  "coldStartMs": 29.37,
+  "scriptLoadMs": 0.64,
+  "firstFileMs": 1.36,
+  "warmReviewMs": 6.7,
+  "incrementalOneFileMs": null,
+  "incrementalAnalyzedReused": null,
+  "heapAfterReviewMB": 10.5,
+  "rssMB": 75.7,
+  "notes": 3
+ },
+ "v33": {
+  "processStartMs": 28.54,
+  "coldStartMs": 33.14,
+  "scriptLoadMs": 1.16,
+  "firstFileMs": 3.44,
+  "warmReviewMs": 23.17,
+  "incrementalOneFileMs": 0.85,
+  "incrementalAnalyzedReused": [
+   1,
+   25
+  ],
+  "heapAfterReviewMB": 11,
+  "rssMB": 103.6,
+  "notes": 20
+ },
+ "v33WithAcorn": {
+  "processStartMs": 27.23,
+  "coldStartMs": 34.49,
+  "scriptLoadMs": 3.53,
+  "firstFileMs": 3.77,
+  "warmReviewMs": 22.62,
+  "incrementalOneFileMs": 1.5,
+  "incrementalAnalyzedReused": [
+   1,
+   25
+  ],
+  "heapAfterReviewMB": 11.1,
+  "rssMB": 105.2,
+  "notes": 20
+ }
+}

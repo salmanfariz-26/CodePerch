@@ -1,39 +1,65 @@
 import Foundation
 import JavaScriptCore
 
-// The same small classifier runs in a Web Worker and in JavaScriptCore.
+// The shared review engine (docs/engine.js, pairs.js, model.js and acorn) runs
+// here in JavaScriptCore, the same code the browser runs in its worker. One
+// context is created on first use and kept, so later scans reuse the per-file
+// cache inside the engine and only changed files are analysed again.
 // Only packaged scripts are evaluated. User source is passed as string data.
-enum ArgumentModel {
-  private static let supported: Set<String> = ["ts", "js", "jsx", "tsx", "cjs", "mjs", "py"]
-  static func inspect(_ sources: [Source]) throws -> [Finding] {
-    let files = sources.filter { supported.contains(($0.path as NSString).pathExtension.lowercased()) }
-    guard !files.isEmpty else { return [] }
+enum SharedEngine {
+  static let languages: Set<String> = ["ts", "js", "jsx", "tsx", "cjs", "mjs", "py", "java"]
+  private static let lock = NSLock()
+  nonisolated(unsafe) private static var context: JSContext?
+  nonisolated(unsafe) private static var session: JSValue?
+
+  static func handles(_ path: String) -> Bool {
+    languages.contains((path as NSString).pathExtension.lowercased())
+  }
+
+  private static func load() throws -> JSValue {
+    if let session { return session }
     let bundle = Bundle.main.url(forResource: "CodePerch_PerchCore", withExtension: "bundle")
       .flatMap { Bundle(url: $0) } ?? Bundle.module
-    guard let context = JSContext() else { throw CocoaError(.executableLoad) }
-    for name in ["pairs", "model", "engine"] {
+    guard let made = JSContext() else { throw CocoaError(.executableLoad) }
+    for name in ["acorn", "pairs", "model", "engine"] {
       guard let url = bundle.url(forResource: name, withExtension: "js") else {
         throw CocoaError(.fileNoSuchFile)
       }
-      context.evaluateScript(try String(contentsOf: url, encoding: .utf8))
-      if context.exception != nil { throw CocoaError(.executableLoad) }
+      made.evaluateScript(try String(contentsOf: url, encoding: .utf8))
+      if made.exception != nil { throw CocoaError(.executableLoad) }
     }
-    guard let predict = context.evaluateScript("PerchEngine.machine") else {
+    guard let value = made.evaluateScript("PerchEngine.session()"), value.isObject else {
       throw CocoaError(.executableLoad)
     }
+    context = made
+    session = value
+    return value
+  }
+
+  static func review(_ sources: [Source]) throws -> [Finding] {
+    let files = sources.filter { handles($0.path) }
+    guard !files.isEmpty else { return [] }
+    lock.lock()
+    defer { lock.unlock() }
+    let engine = try load()
+    let input = files.map { ["path": $0.path, "text": $0.lines.joined(separator: "\n")] }
+    guard let result = engine.invokeMethod("review", withArguments: [input]),
+      let rows = result.forProperty("notes")?.toArray() as? [[String: Any]]
+    else { throw CocoaError(.executableLoad) }
     var findings = [Finding]()
-    for source in files {
-      let ext = (source.path as NSString).pathExtension.lowercased()
-      guard let rows = predict.call(withArguments: [source.lines, ext])?.toArray() as? [[String: Any]]
-      else { throw CocoaError(.executableLoad) }
-      for row in rows {
-        guard let line = row["line"] as? Int, let title = row["title"] as? String,
-          let reason = row["reason"] as? String, let action = row["action"] as? String,
-          let fix = row["suggestion"] as? String, source.lines.indices.contains(line - 1)
-        else { continue }
-        findings.append(Finding(.issue, title, reason, action + " Try " + fix + ".",
-                                source.path, line, classifier: true))
-      }
+    for row in rows {
+      guard let path = row["path"] as? String, let line = row["line"] as? Int,
+        let title = row["title"] as? String, let reason = row["reason"] as? String,
+        let action = row["action"] as? String,
+        let source = files.first(where: { $0.path == path }), source.lines.indices.contains(line - 1)
+      else { continue }
+      let fix = (row["suggestion"] as? String).map { $0.isEmpty ? "" : " Try " + $0 + "." } ?? ""
+      findings.append(
+        Finding(
+          Kind(engine: row["kind"] as? String), title, reason, action + fix, path, line,
+          classifier: row["ml"] as? Bool ?? false,
+          certainty: Certainty(rawValue: row["certainty"] as? String ?? "") ?? .likely,
+          why: row["why"] as? String ?? ""))
     }
     return findings
   }

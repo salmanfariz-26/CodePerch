@@ -1,0 +1,59 @@
+# Architecture
+
+CodePerch has one review engine, written in dependency-free JavaScript, and two shells around it: a static web app and a native macOS panel. All analysis runs on the device.
+
+```
+              docs/engine.js   parsers, rules, ranking, per-file cache
+              docs/pairs.js    argument-order features and inference
+              docs/model.js    trained weights (data only)
+              docs/vendor/acorn.js  JavaScript parser, loaded on demand
+                     |
+     +---------------+-------------------+------------------+
+     |                                   |                  |
+ Web Worker (docs/reviewer.js)    JavaScriptCore         Node
+ browser edition, any OS          Mac app                tests, benchmarks,
+ and phone                        (SharedEngine)         ml/pipeline
+```
+
+## The engine (`docs/engine.js`)
+
+`PerchEngine.session()` returns an object with `review(sources)`. For each `{path, text}` it hashes the text (FNV-1a plus length). Unchanged files reuse their cached findings; changed files are analysed again. It returns `{notes, limited, analyzed, reused}`. Repeated blocks across files are computed over the cached block hashes on every call.
+
+Per file, in order:
+
+1. **Clean.** Strings are masked to `Q` plus spaces and comments to spaces, keeping every column, so patterns never match inside text and reported columns stay right.
+2. **Syntax (confirmed).** Python: a checker for brackets, strings, block colons and indentation that reports the first error, as CPython does. Plain JavaScript (`.js`, `.mjs`, `.cjs`): acorn, as a module and then as a script. TypeScript and JSX are not parsed.
+3. **Names and arity.** Python definitions give confirmed "too many / missing argument" findings for top-level functions, and likely ones for `self.` methods. A use that is one edit away from a defined name, and never defined itself, is a possible misspelling (Python and JS/TS; skipped with `import *`, `eval` or `with`).
+4. **Argument order (ML).** `PerchPairs.inspect` finds definitions and calls in the same file (Java: methods keyed by name and arity), scores up to 6 argument pairs per call and reports the best pair above the threshold.
+5. **Line rules.** 57 patterns for logic errors, missing edge cases, security, performance, cleanup and feature ideas. Each states its kind, severity, certainty, reason, why it matters, a suggested action and, where safe, a corrected line.
+6. **Limits and ranking.** At most 5 notes per rule and 40 per file. Notes are ranked by severity, then certainty, then model evidence.
+
+Every note carries `certainty`: **confirmed** (the language rejects it, or an exact check proves it), **likely** (a known mistake pattern), **possible** (needs context the review cannot see; all ML findings).
+
+## Web edition (`docs/`)
+
+- `index.html`: strict Content Security Policy (`connect-src 'none'`, no inline script), so the page cannot send code anywhere.
+- `app.js`: UI state, folder and file reading through `scope.js`, rendering, filters, keyboard navigation. Dismissed findings are stored in `localStorage` as hashes of path, title and line text, never the code.
+- `reviewer.js`: a Web Worker that stays alive between reviews and keeps one engine session, so watching a folder re-analyses only saved files. It loads acorn the first time a plain JavaScript file arrives.
+- Served as static files by GitHub Pages. Works in current Chrome, Edge, Safari and Firefox on desktop and mobile; folder watching and the floating window need Chromium APIs and fall back to snapshots elsewhere.
+
+## Mac edition (`Sources/`)
+
+- `PerchCore/Review.swift`: folder scanning, exclusions and limits. JS, TS, Python and Java files go to the shared engine; Swift, Kotlin, Go, Rust, C, C++, C# and Ruby use the Swift rules in the same file. No file is checked by both.
+- `PerchCore/ArgumentModel.swift` (`SharedEngine`): one `JSContext`, created on first use and kept, evaluating only the bundled scripts. User source is passed as data. A lock serialises calls.
+- `PerchCore/Intelligence.swift`: optional Ollama review on `127.0.0.1`, unchanged in 3.3.
+- `CodePerch/`: the floating panel, menu bar item and session state. Errors and security notes appear under the Bugs filter with their own colour and icon; the card shows certainty and why the note matters.
+
+## Training pipeline (`ml/`)
+
+Offline Python scripts build the dataset, train and compare models, and export `docs/model.js`. The app never runs Python. `ml/pipeline/names.py` and `docs/pairs.js` implement the same features; tests in both languages compare them on 200 shared vectors. See [ml/README.md](../ml/README.md).
+
+## Tests
+
+| Command | Covers |
+| --- | --- |
+| `node tests-web/checks.mjs` | Engine, model parity, syntax, every rule family with positive and negative cases, ranking, incremental cache, hostile input, folder scope |
+| `ml/.venv/bin/python -m pytest -q ml/tests` | Python features and parity with JavaScript |
+| `swift run PerchChecks` | Swift scanner, exclusions, shared engine in JavaScriptCore, Ollama citation checks |
+| `swift run CodePerch --check-ui` | Panel: watching, pause, compact alert, dismissal, demo, navigation, filters |
+| `python3 tests-web/browser.py` | Optional, needs Python Playwright: the web app end to end |
