@@ -15,6 +15,8 @@ extension Kind {
     case .error: Color(red: 1, green: 0.45, blue: 0.45)
     case .security: Color(red: 1, green: 0.78, blue: 0.36)
     case .issue: Color(red: 1, green: 0.63, blue: 0.48)
+    case .logic: Color(red: 1, green: 0.55, blue: 0.72)
+    case .complexity: Color(red: 0.7, green: 0.78, blue: 0.86)
     case .cleanup: .aqua
     case .idea: .lilac
     case .speed: .cyan
@@ -25,6 +27,8 @@ extension Kind {
     case .error: "xmark.octagon"
     case .security: "lock.shield"
     case .issue: "exclamationmark.triangle"
+    case .logic: "arrow.triangle.branch"
+    case .complexity: "square.stack.3d.up"
     case .cleanup: "sparkles"
     case .idea: "lightbulb"
     case .speed: "bolt"

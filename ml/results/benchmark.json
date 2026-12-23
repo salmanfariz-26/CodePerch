@@ -13,56 +13,58 @@
  },
  "model": {
   "kind": "mlp",
-  "featureAndScoreMicroseconds": 9.538,
+  "featureAndScoreMicroseconds": 9.521,
   "checksum": true
  },
  "sizeBytes": {
   "model": 3625,
   "pairs": 11226,
-  "engine": 50800,
+  "engine": 51622,
+  "structure": 31447,
   "acorn": 248507,
-  "v02": 10670
+  "base": 10670
  },
- "v02": {
-  "processStartMs": 27.37,
-  "coldStartMs": 29.37,
-  "scriptLoadMs": 0.64,
-  "firstFileMs": 1.36,
-  "warmReviewMs": 6.7,
+ "baseRef": "fbf9d89",
+ "base": {
+  "processStartMs": 25.96,
+  "coldStartMs": 27.97,
+  "scriptLoadMs": 0.66,
+  "firstFileMs": 1.35,
+  "warmReviewMs": 6.45,
   "incrementalOneFileMs": null,
   "incrementalAnalyzedReused": null,
-  "heapAfterReviewMB": 10.5,
+  "heapAfterReviewMB": 4.8,
   "rssMB": 75.7,
   "notes": 3
  },
- "v33": {
-  "processStartMs": 28.54,
-  "coldStartMs": 33.14,
-  "scriptLoadMs": 1.16,
-  "firstFileMs": 3.44,
-  "warmReviewMs": 23.17,
-  "incrementalOneFileMs": 0.85,
+ "current": {
+  "processStartMs": 26.44,
+  "coldStartMs": 33.99,
+  "scriptLoadMs": 1.54,
+  "firstFileMs": 6.03,
+  "warmReviewMs": 34.08,
+  "incrementalOneFileMs": 1.52,
   "incrementalAnalyzedReused": [
    1,
    25
   ],
-  "heapAfterReviewMB": 11,
-  "rssMB": 103.6,
-  "notes": 20
+  "heapAfterReviewMB": 19.2,
+  "rssMB": 105.8,
+  "notes": 27
  },
- "v33WithAcorn": {
-  "processStartMs": 27.23,
-  "coldStartMs": 34.49,
-  "scriptLoadMs": 3.53,
-  "firstFileMs": 3.77,
-  "warmReviewMs": 22.62,
-  "incrementalOneFileMs": 1.5,
+ "currentWithParser": {
+  "processStartMs": 26.31,
+  "coldStartMs": 35.45,
+  "scriptLoadMs": 3.7,
+  "firstFileMs": 5.48,
+  "warmReviewMs": 34.88,
+  "incrementalOneFileMs": 0.81,
   "incrementalAnalyzedReused": [
    1,
    25
   ],
-  "heapAfterReviewMB": 11.1,
-  "rssMB": 105.2,
-  "notes": 20
+  "heapAfterReviewMB": 12,
+  "rssMB": 108,
+  "notes": 27
  }
 }

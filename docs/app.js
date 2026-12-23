@@ -14,6 +14,8 @@ const shapes={
   risk:'M12 3 2 20h20z M12 9v4m0 3v.25',
   speed:'M13 2 4 14h7l-1 8 10-12h-8z',
   cleanup:'M4 18l10-10 5 5-8 8H7z M16 10l6-7M4 7h6M7 4v6 M16 20h5',
+  logic:'M6 3v18 M6 12h5a7 7 0 0 0 7-7V3 M18 21v-5',
+  complexity:'M3 3h18v18H3z M7 7h10v10H7z M11 11h2v2h-2z',
   feature:'M9 17q0-2-2-4a7 7 0 1 1 10 0q-2 2-2 4z M10 21h4',
   check:'M4 12l5 5L20 6',error:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 9l6 6m0-6-6 6',
   security:'M12 3 4 6v6q0 6 8 10 8-4 8-10V6z M12 9v4m0 3v.25',copy:'M8 8h13v13H8z M4 16H3V3h13v1',
@@ -37,7 +39,7 @@ function button(label,shape,action,short=false){
   b.title=label;b.setAttribute('aria-label',label);b.prepend(icon(shape));b.onclick=action
   return b
 }
-const colors={Error:'error',Security:'security','Bug risk':'risk',Performance:'speed',Cleanup:'cleanup',Feature:'feature'}
+const colors={Error:'error',Security:'security',Logic:'logic','Bug risk':'risk',Performance:'speed',Complexity:'complexity',Cleanup:'cleanup',Feature:'feature'}
 const certainty={confirmed:'Confirmed',likely:'Likely',possible:'Possible'}
 const explain={confirmed:'The language or runtime rejects this. It is not a matter of style.',
   likely:'A well-known mistake pattern. It is occasionally intentional.',

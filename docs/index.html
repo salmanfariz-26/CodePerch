@@ -41,7 +41,7 @@
   <div class="workspace">
     <aside>
       <div class="tabs"><button id="issues">Findings <span></span></button><button id="ideas">Ideas <span></span></button>
-        <label class="filter" title="Filter"><span data-icon="filter"></span><select aria-label="Filter findings" id="filter"><option>All findings</option><option>Confirmed only</option><option>Error</option><option>Security</option><option>Bug risk</option><option>Performance</option><option>Cleanup</option><option>ML only</option></select></label>
+        <label class="filter" title="Filter"><span data-icon="filter"></span><select aria-label="Filter findings" id="filter"><option>All findings</option><option>Confirmed only</option><option>Error</option><option>Security</option><option>Logic</option><option>Bug risk</option><option>Performance</option><option>Complexity</option><option>Cleanup</option><option>ML only</option></select></label>
       </div>
       <div id="list"></div><button id="restore" class="quiet" hidden></button>
     </aside>
@@ -60,6 +60,7 @@
 <p><b>What’s learned?</b> A small neural network (3.6 KB of weights) looks for reversed arguments in JavaScript, TypeScript, Python and Java calls to functions defined in the same file. It learned from real open-source code and was tested on 120 real swapped-argument bug fixes, always scored by a model that had not seen that project. It caught 47 of them, about 2 in 5. In those projects it flagged about 1 in 1,000 correct argument pairs.</p>
 <p><b>How sure is each finding?</b> <i>Confirmed</i> means the language rejects it, for example a syntax error or a call with too many arguments. <i>Likely</i> marks a well-known mistake pattern. <i>Possible</i> needs context the review can’t see, and covers every ML prediction. A clean review can still miss bugs.</p>
 <p><b>Coverage.</b> Python and plain JavaScript get parser-backed syntax checks. JS, TS, JSX, TSX and Python have the most checks, including security patterns, inefficient loops and likely misspelled names. Java gets the argument model. Swift, Kotlin, C# and Rust have a few patterns.</p>
+<p><b>Logic and complexity.</b> Python, JavaScript, TypeScript and Java are also checked for conditions that are always true or always false, repeated branches, cases that fall through, values assigned to themselves, results thrown away and lists changed while being looped over. Each function gets a branch count (cyclomatic complexity), nesting depth and length, and nested loops that search for a match are marked with their growth, such as O(n × m). The branch count matched Python’s own parser on 99.9% of 74,000 real functions.</p>
 <p><b>Scope.</b> Up to 400 files, 128 KB each, 4 MB total and 12,000 entries. Hidden files, common build folders and some secret patterns are skipped. A root .perchignore supports exact relative paths. Git ignores are not applied.</p>
 <p><b>Live features.</b> Supported desktop browsers can watch a folder while this page is open and float a review above your editor. Other browsers review a snapshot. Select the folder again to refresh.</p>
 </dialog>

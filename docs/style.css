@@ -54,6 +54,8 @@ aside,article{background:#fff;border:1px solid var(--line);border-radius:17px;bo
 .speed{color:#2762b2;background:#e5efff}
 .cleanup{color:#7352af;background:#efeaff}
 .feature{color:#12745c;background:#def7ee}
+.logic{color:#9c2a60;background:#fbe3ee}
+.complexity{color:#46586b;background:#e6ecf2}
 .error{color:#a3241b;background:#fde2df}
 .security{color:#8a4b00;background:#fdebd0}
 .certainty{font-size:12px;font-weight:600;border-radius:6px;padding:3px 8px;border:1px solid var(--line);color:var(--sub)}

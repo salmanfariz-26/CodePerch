@@ -1,8 +1,8 @@
 // Performance benchmark for the review engine: cold start, warm review,
-// incremental re-review, model inference, memory and size. Compares the v0.2
-// engine on main with the current one on identical input.
+// incremental re-review, model inference, memory and size. Compares an earlier
+// engine (any git ref, v0.2 by default) with the current one on identical input.
 //
-//   node ml/benchmark.mjs            prints a table, writes ml/results/benchmark.json
+//   node ml/benchmark.mjs [--base <git ref>]   prints JSON, writes ml/results/benchmark.json
 //
 // Input: 10,000 lines of real Python and Java from ml/data/raw when present
 // (run the pipeline first), otherwise the repository's own JS sources. Each
@@ -14,6 +14,8 @@ import {join, dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const at = process.argv.indexOf('--base')
+const BASE = at > 0 ? process.argv[at + 1] : 'fbf9d89'  // fbf9d89 is v0.2
 const median = xs => { const s = [...xs].sort((a, b) => a - b); return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2 }
 const round = (x, d = 2) => Math.round(x * 10 ** d) / 10 ** d
 
@@ -49,7 +51,7 @@ const [dir, inputFile, withAcorn] = process.argv.slice(1)
 const heap0 = process.memoryUsage()
 const t0 = performance.now()
 if (withAcorn === '1') globalThis.acorn = require(dir + '/acorn.js')
-for (const f of ['pairs', 'model', 'engine']) require(dir + '/' + f + '.js')
+for (const f of ['pairs', 'model', 'structure', 'engine']) { try { require(dir + '/' + f + '.js') } catch (e) { if (f !== 'structure') throw e } }
 const loaded = performance.now()
 const files = JSON.parse(readFileSync(inputFile, 'utf8'))
 const first = PerchEngine.review(files.slice(0, 1))
@@ -102,9 +104,10 @@ mkdirSync(join(scratch, 'new'), {recursive: true})
 const input = join(scratch, 'input.json')
 writeFileSync(input, JSON.stringify(set.files))
 for (const f of ['pairs', 'model', 'engine']) {
-  writeFileSync(join(scratch, 'old', f + '.js'), execFileSync('git', ['show', 'main:docs/' + f + '.js'], {cwd: ROOT}))
+  writeFileSync(join(scratch, 'old', f + '.js'), execFileSync('git', ['show', BASE + ':docs/' + f + '.js'], {cwd: ROOT}))
   writeFileSync(join(scratch, 'new', f + '.js'), readFileSync(join(ROOT, 'docs', f + '.js')))
 }
+writeFileSync(join(scratch, 'new', 'structure.js'), readFileSync(join(ROOT, 'docs/structure.js')))
 writeFileSync(join(scratch, 'new', 'acorn.js'), readFileSync(join(ROOT, 'docs/vendor/acorn.js')))
 
 // ---- model inference, in this process
@@ -128,12 +131,13 @@ const result = {
   input: {source: set.name, files: set.files.length, lines: set.lines},
   model: {kind: globalThis.PerchModel.kind, featureAndScoreMicroseconds: round(median(per) / 1000, 3), checksum: Math.round(sink) > 0},
   sizeBytes: {
-    model: size('docs/model.js'), pairs: size('docs/pairs.js'), engine: size('docs/engine.js'), acorn: size('docs/vendor/acorn.js'),
-    v02: ['pairs', 'model', 'engine'].reduce((s, f) => s + statSync(join(scratch, 'old', f + '.js')).size, 0),
+    model: size('docs/model.js'), pairs: size('docs/pairs.js'), engine: size('docs/engine.js'), structure: size('docs/structure.js'), acorn: size('docs/vendor/acorn.js'),
+    base: ['pairs', 'model', 'engine'].reduce((s, f) => s + statSync(join(scratch, 'old', f + '.js')).size, 0),
   },
-  v02: measure(join(scratch, 'old'), input, false),
-  v33: measure(join(scratch, 'new'), input, false),
-  v33WithAcorn: measure(join(scratch, 'new'), input, true),
+  baseRef: BASE,
+  base: measure(join(scratch, 'old'), input, false),
+  current: measure(join(scratch, 'new'), input, false),
+  currentWithParser: measure(join(scratch, 'new'), input, true),
 }
 mkdirSync(join(ROOT, 'ml/results'), {recursive: true})
 writeFileSync(join(ROOT, 'ml/results/benchmark.json'), JSON.stringify(result, null, 1))

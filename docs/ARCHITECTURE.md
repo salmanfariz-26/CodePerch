@@ -6,6 +6,7 @@ CodePerch has one review engine, written in dependency-free JavaScript, and two 
               docs/engine.js   parsers, rules, ranking, per-file cache
               docs/pairs.js    argument-order features and inference
               docs/model.js    trained weights (data only)
+              docs/structure.js  block structure: logic and complexity
               docs/vendor/acorn.js  JavaScript parser, loaded on demand
                      |
      +---------------+-------------------+------------------+
@@ -26,7 +27,10 @@ Per file, in order:
 3. **Names and arity.** Python definitions give confirmed "too many / missing argument" findings for top-level functions, and likely ones for `self.` methods. A use that is one edit away from a defined name, and never defined itself, is a possible misspelling (Python and JS/TS; skipped with `import *`, `eval` or `with`).
 4. **Argument order (ML).** `PerchPairs.inspect` finds definitions and calls in the same file (Java: methods keyed by name and arity), scores up to 6 argument pairs per call and reports the best pair above the threshold.
 5. **Line rules.** 57 patterns for logic errors, missing edge cases, security, performance, cleanup and feature ideas. Each states its kind, severity, certainty, reason, why it matters, a suggested action and, where safe, a corrected line.
-6. **Limits and ranking.** At most 5 notes per rule and 40 per file. Notes are ranked by severity, then certainty, then model evidence.
+6. **Structure (`docs/structure.js`).** For Python, JS/TS and Java the cleaned lines are turned into blocks: indentation with bracket continuation for Python, matched braces elsewhere. From those come functions and loops. Each function gets a branch count (1 + if, elif, for, while, except, case, catch, `and`/`or`/`&&`/`||`/`??`/`?:`, nested functions excluded), nesting depth and length. Loops give nested lookups with a growth estimate, triple nesting, reused loop variables and collections changed while looped over. Line patterns add always-true and always-false conditions, repeated if/elif conditions, switch fall-through, self-assignment, discarded results, float equality and exits inside `finally`. The engine calls `PerchStructure.analyze` only after the syntax check passes.
+7. **Limits and ranking.** At most 5 notes per rule and 40 per file. Notes are ranked by severity, then certainty, then model evidence.
+
+Kinds: Error, Security, Logic, Bug risk, Performance, Complexity, Cleanup and Feature (ideas).
 
 Every note carries `certainty`: **confirmed** (the language rejects it, or an exact check proves it), **likely** (a known mistake pattern), **possible** (needs context the review cannot see; all ML findings).
 

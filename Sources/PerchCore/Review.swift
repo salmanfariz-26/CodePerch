@@ -1,19 +1,28 @@
 import Foundation
 
 public enum Kind: String, CaseIterable, Codable, Sendable {
-  case error, security, issue, speed, cleanup, idea
+  case error, security, logic, issue, speed, complexity, cleanup, idea
   public var name: String {
     switch self {
     case .error: "Error"
     case .security: "Security"
+    case .logic: "Logic"
     case .issue: "Bug risk"
     case .speed: "Performance"
+    case .complexity: "Complexity"
     case .cleanup: "Cleanup"
     case .idea: "Feature"
     }
   }
-  /// The filter chip a kind belongs to: errors and security notes sit with bugs.
-  public var group: Kind { self == .error || self == .security ? .issue : self }
+  /// The filter chip a kind belongs to: errors, security and logic notes sit with
+  /// bugs, and complexity (branching, nesting, growth of nested loops) with speed.
+  public var group: Kind {
+    switch self {
+    case .error, .security, .logic: .issue
+    case .complexity: .speed
+    default: self
+    }
+  }
   init(engine name: String?) {
     self = Kind.allCases.first { $0.name == name } ?? .issue
   }

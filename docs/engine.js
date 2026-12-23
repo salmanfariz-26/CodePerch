@@ -11,10 +11,18 @@ globalThis.PerchEngine = (() => {
 
   // ---- masking: strings and comments become placeholders, columns are kept
   function clean(lines, python) {
-    let block = ''
+    let block = '', quote = ''  // quote: a string continued with a trailing backslash
     return lines.map(line => {
-      let out = ''
-      for (let i = 0; i < line.length;) {
+      let out = '', i = 0
+      if (quote) {
+        while (i < line.length) {
+          if (line[i] === '\\') i += 2
+          else if (line[i++] === quote) { quote = ''; break }
+        }
+        if (quote && !line.endsWith('\\')) quote = ''  // the string was never closed: stop carrying it
+        out = ' '.repeat(Math.min(i, line.length))
+      }
+      for (; i < line.length;) {
         if (block) {
           const end = line.indexOf(block, i)
           if (end < 0) return out + ' '.repeat(line.length - i)
@@ -29,10 +37,12 @@ globalThis.PerchEngine = (() => {
           block = line[i++]; out += ' '
         } else if (line[i] === '"' || line[i] === "'") {
           const q = line[i], start = i++
+          let closed = false
           while (i < line.length) {
             if (line[i] === '\\') i += 2
-            else if (line[i++] === q) break
+            else if (line[i++] === q) { closed = true; break }
           }
+          if (!closed && line.endsWith('\\')) quote = q
           out += 'Q'.padEnd(Math.min(i, line.length) - start)
         } else out += line[i++]
       }
@@ -361,31 +371,31 @@ globalThis.PerchEngine = (() => {
         add(i, 'Bug risk', 'medium', 'likely', 'Unstable list identity', 'A position key can attach state to the wrong row when items move.',
           'React reuses components by key, so typed text or selection can jump to another item.', 'Use a stable identifier from each record if the list can change order.')
       if (js && /\bif\s*\(\s*[\w$.[\]]+\s*=\s*[^=>]/.test(l))
-        add(i, 'Bug risk', 'high', 'likely', 'Assignment inside a condition', 'This condition assigns with = instead of comparing with === or ==.',
+        add(i, 'Logic', 'high', 'likely', 'Assignment inside a condition', 'This condition assigns with = instead of comparing with === or ==.',
           'The branch then depends on the assigned value, not on a comparison, and the variable is overwritten.', 'Use === to compare. If the assignment is intended, wrap it in extra parentheses to show that.')
       {
         const m = /(?:^|[^\w$.])([\w$]+(?:\.[\w$]+)*)\s*(===|==|<=|>=)\s*([\w$]+(?:\.[\w$]+)*)(?![\w$.(\[])/.exec(l)
         if (m && m[1] === m[3] && !/^\d+$/.test(m[1]) && (js || py || java))
-          add(i, 'Bug risk', 'medium', 'likely', 'Value compared with itself', m[1] + ' ' + m[2] + ' ' + m[3] + ' compares a value with itself.',
+          add(i, 'Logic', 'medium', 'likely', 'Value compared with itself', m[1] + ' ' + m[2] + ' ' + m[3] + ' compares a value with itself.',
             'The result is always the same (except for NaN), so the check does nothing useful.', 'Compare against the value you meant, for example a different variable or field.')
       }
       if (js && /[!=]==?\s*NaN\b|\bNaN\s*[!=]==?/.test(l))
-        add(i, 'Bug risk', 'high', 'confirmed', 'Comparison with NaN', 'NaN is not equal to anything, including itself.',
+        add(i, 'Logic', 'high', 'confirmed', 'Comparison with NaN', 'NaN is not equal to anything, including itself.',
           'This comparison is always false (or always true with !==).', 'Use Number.isNaN(value).', l.replace(/([\w$.]+)\s*===?\s*NaN|NaN\s*===?\s*([\w$.]+)/, (s, a, b) => 'Number.isNaN(' + (a || b) + ')'))
       if (py && /\bis\s+(?:not\s+)?(?:-?\d|Q)/.test(l))
-        add(i, 'Bug risk', 'high', 'likely', 'Identity used for a value', 'is checks whether two names point to the same object, not whether values are equal.',
+        add(i, 'Logic', 'high', 'likely', 'Identity used for a value', 'is checks whether two names point to the same object, not whether values are equal.',
           'Small numbers and short strings may pass by accident, then fail for other values.', 'Use == or != for values. Keep is for None, True and False.', l.replace(/\bis not\b/, '!=').replace(/\bis\b/, '=='))
       if (py && /[!=]=\s*None\b/.test(l))
         add(i, 'Cleanup', 'low', 'likely', 'Compare None with is', '== None can be overridden by a class and is slower to read.',
           'Objects with a custom __eq__ can make == None return the wrong answer.', 'Use is None or is not None.', l.replace(/!=\s*None/, 'is not None').replace(/==\s*None/, 'is None'))
       if (js && /\bfor\s*\(\s*(?:let|var)?\s*(\w+)\s*=\s*0\s*;\s*\1\s*<=\s*([\w$.]+)\.length\s*;/.test(l))
-        add(i, 'Bug risk', 'high', 'likely', 'Loop runs one step too far', 'The loop runs while the index is <= length, so the last pass reads past the end.',
+        add(i, 'Logic', 'high', 'likely', 'Loop runs one step too far', 'The loop runs while the index is <= length, so the last pass reads past the end.',
           'The final iteration reads undefined, which can crash or add a bad value.', 'Use < instead of <=.', l.replace(/<=\s*([\w$.]+\.length)/, '< $1'))
       if (py && /\brange\(\s*len\(\s*(\w+)\s*\)\s*\+\s*1\s*\)/.test(l))
-        add(i, 'Bug risk', 'high', 'possible', 'Range may run past the end', 'range(len(x) + 1) yields one index more than x has.',
+        add(i, 'Logic', 'high', 'possible', 'Range may run past the end', 'range(len(x) + 1) yields one index more than x has.',
           'Indexing x with the last value raises IndexError.', 'Use range(len(x)) unless you really need the extra value.')
       if (/\.(?:indexOf|find)\([^)]*\)\s*>\s*0\b/.test(l) && (js || py))
-        add(i, 'Bug risk', 'medium', 'likely', 'First position is missed', 'A match at position 0 returns 0, and this check treats it as not found.',
+        add(i, 'Logic', 'medium', 'likely', 'First position is missed', 'A match at position 0 returns 0, and this check treats it as not found.',
           'An item or substring at the very start is silently ignored.', js ? 'Compare with >= 0, or use includes().' : 'Compare with >= 0, or use the in operator.', l.replace(/>\s*0\b/, '>= 0'))
       if (js && /\.map\(\s*parseInt\s*\)/.test(l))
         add(i, 'Bug risk', 'high', 'confirmed', 'parseInt receives the index as radix', 'map passes (value, index), and parseInt reads the index as the number base.',
@@ -400,12 +410,12 @@ globalThis.PerchEngine = (() => {
         add(i, 'Bug risk', 'medium', 'likely', 'forEach does not wait', 'forEach ignores the promises an async callback returns.',
           'Code after the loop runs before the work finishes, and errors go unhandled.', 'Use for...of with await, or await Promise.all(items.map(async ...)).')
       if (js && /^return\s*$/.test(l) && next && !/^[})\]]/.test(next) && !/^(?:case|default)\b/.test(next))
-        add(i, 'Bug risk', 'high', 'confirmed', 'Return value lost to a line break', 'JavaScript inserts a semicolon after a bare return at the end of a line.',
+        add(i, 'Logic', 'high', 'confirmed', 'Return value lost to a line break', 'JavaScript inserts a semicolon after a bare return at the end of a line.',
           'The function returns undefined, and the expression on the next line never runs.', 'Start the returned expression on the same line as return.')
       if (py && /^(?:return|raise|break|continue)\b/.test(l) && next) {
         const ni = (lines[i + 1] || '').match(/^\s*/)[0].length
         if (ni === indent && !/^(?:except|elif|else|finally|case)\b/.test(next) && !/[([{,\\]$/.test(l) && !/[([{]/.test(l.replace(/\([^()]*\)/g, '')))
-          add(i + 1, 'Cleanup', 'medium', 'confirmed', 'Unreachable code', 'The line after ' + l.split(/\s/)[0] + ' at the same indentation can never run.',
+          add(i + 1, 'Logic', 'medium', 'confirmed', 'Unreachable code', 'The line after ' + l.split(/\s/)[0] + ' at the same indentation can never run.',
             'Code that never runs hides the real behaviour and is easy to misread as active.', 'Remove it, or move it before the ' + l.split(/\s/)[0] + '.')
       }
 
@@ -567,6 +577,12 @@ globalThis.PerchEngine = (() => {
           }
         }
       }
+    }
+
+    // Logic and complexity from block structure (docs/structure.js).
+    if (globalThis.PerchStructure && syntaxOk && (js || py || java)) {
+      for (const n of PerchStructure.analyze(lines, raw, py ? 'py' : java ? 'java' : 'js'))
+        add(n.line, n.kind, n.severity, n.certainty, n.title, n.reason, n.why, n.action, n.suggestion, n.rule)
     }
     return notes
   }

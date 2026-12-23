@@ -21,7 +21,7 @@ enum SharedEngine {
     let bundle = Bundle.main.url(forResource: "CodePerch_PerchCore", withExtension: "bundle")
       .flatMap { Bundle(url: $0) } ?? Bundle.module
     guard let made = JSContext() else { throw CocoaError(.executableLoad) }
-    for name in ["acorn", "pairs", "model", "engine"] {
+    for name in ["acorn", "pairs", "model", "structure", "engine"] {
       guard let url = bundle.url(forResource: name, withExtension: "js") else {
         throw CocoaError(.fileNoSuchFile)
       }

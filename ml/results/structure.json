@@ -1,0 +1,190 @@
+{
+ "complexity_vs_python_ast": {
+  "functions_in_ast": 74205,
+  "functions_matched": 74053,
+  "exact": 0.9994,
+  "within_1": 0.9999,
+  "mean_difference": -0.0,
+  "pearson_r": 0.9999,
+  "complex_flag_threshold": 16,
+  "complex_flag": {
+   "agree_flagged": 1285,
+   "only_ours": 0,
+   "only_reference": 0,
+   "precision": 1.0,
+   "recall": 1.0
+  }
+ },
+ "logic_rules_on_real_bug_fixes": {
+  "statement_pairs": 136936,
+  "rules": {
+   "always-true-not-equal": {
+    "bug": 4,
+    "fix": 0,
+    "bug_share": 1.0
+   },
+   "discarded-result": {
+    "bug": 1,
+    "fix": 1,
+    "bug_share": 0.5
+   },
+   "length-sign": {
+    "bug": 11,
+    "fix": 2,
+    "bug_share": 0.846
+   },
+   "self-assignment": {
+    "bug": 19,
+    "fix": 1,
+    "bug_share": 0.95
+   }
+  },
+  "note": "bug_share above 0.5 means the rule fires more often on the buggy statement than on its fix"
+ },
+ "density_per_kloc": {
+  "kloc": {
+   "python": 1406.5,
+   "java": 1283.0
+  },
+  "rules": [
+   [
+    "python",
+    "complex-function",
+    1491,
+    1.06
+   ],
+   [
+    "java",
+    "complex-function",
+    921,
+    0.718
+   ],
+   [
+    "python",
+    "triple-nested-loop",
+    69,
+    0.049
+   ],
+   [
+    "java",
+    "switch-fallthrough",
+    53,
+    0.041
+   ],
+   [
+    "java",
+    "triple-nested-loop",
+    32,
+    0.025
+   ],
+   [
+    "python",
+    "self-assignment",
+    33,
+    0.023
+   ],
+   [
+    "python",
+    "mutate-while-iterating",
+    28,
+    0.02
+   ],
+   [
+    "python",
+    "nested-loop-lookup",
+    26,
+    0.018
+   ],
+   [
+    "python",
+    "finally-exit",
+    24,
+    0.017
+   ],
+   [
+    "java",
+    "nested-loop-lookup",
+    15,
+    0.012
+   ],
+   [
+    "python",
+    "loop-variable-reused",
+    15,
+    0.011
+   ],
+   [
+    "java",
+    "finally-exit",
+    7,
+    0.005
+   ],
+   [
+    "java",
+    "mutate-while-iterating",
+    4,
+    0.003
+   ],
+   [
+    "python",
+    "always-true-or",
+    3,
+    0.002
+   ],
+   [
+    "java",
+    "loop-variable-reused",
+    3,
+    0.002
+   ],
+   [
+    "java",
+    "length-sign",
+    3,
+    0.002
+   ],
+   [
+    "python",
+    "length-sign",
+    2,
+    0.001
+   ],
+   [
+    "python",
+    "float-equality",
+    2,
+    0.001
+   ],
+   [
+    "python",
+    "repeated-condition",
+    1,
+    0.001
+   ],
+   [
+    "python",
+    "discarded-result",
+    2,
+    0.001
+   ],
+   [
+    "java",
+    "repeated-condition",
+    1,
+    0.001
+   ],
+   [
+    "java",
+    "always-true-not-equal",
+    1,
+    0.001
+   ],
+   [
+    "java",
+    "self-assignment",
+    1,
+    0.001
+   ]
+  ]
+ }
+}

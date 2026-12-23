@@ -1,5 +1,37 @@
 # Changelog
 
+## 3.4
+
+Logic and complexity detection for Python, JavaScript, TypeScript and Java, in a new module (`docs/structure.js`) shared by the web worker, the Mac app and Node. Two new finding kinds, **Logic** and **Complexity**.
+
+### Logic
+
+- Conditions that are always true or always false: `x == 'a' or 'b'`, `x != a || x != b`, `x == 1 && x == 2`, `len(x) < 0`, `.length >= 0`.
+- Chained comparisons in JavaScript (`a < b < c`), misspelled `typeof` strings (confirmed, with the closest valid name), a condition repeated in one if/elif chain, a switch case that falls through without a comment, a value assigned to itself, results thrown away (`s.strip()`, `sorted(xs)` on their own line, an unused `map`), exact comparison with a decimal, `return` inside `finally`.
+- Loops: an inner loop that reuses the outer loop's variable, and a list or map changed while it is being looped over.
+- Earlier rules that describe wrong logic (assignment in a condition, self and NaN comparison, `is` with a literal, off-by-one loops, `indexOf > 0`, lost return values, unreachable code) now carry the Logic kind.
+
+### Complexity
+
+- Per function: branch count (cyclomatic complexity), nesting depth and length. A note appears at 16 or more branches, 5 or more levels of nesting, or more than 120 lines.
+- Nested loops that search one collection for a match from another, with their growth (O(n²) or O(n × m)); three loops over collections (O(n³)); recursion that calls itself twice on smaller input without a cache (exponential).
+
+### Measured
+
+- The branch count matches a reference computed with Python's own `ast` on 99.94% of 74,053 real functions (Pearson r 0.9999), and the "complex function" note agrees on all 1,285 functions at the threshold.
+- On 136,936 real one-line bug fixes (ManySStuBs4J, PySStuBs), the rules that fire do so on the buggy line far more often than on the fix: self-assignment 19 to 1, length compared with zero 11 to 2, contradictory "not equal" 4 to 0.
+- On 2.7 million lines of ordinary real code the new logic rules raise about 0.07 findings per 1,000 lines; complexity notes about 0.95, almost all of them long or branchy functions. Details and limits in `ml/BENCHMARKS.md`.
+- A full review of 10,498 lines takes 34 ms (3.3: 23 ms). Re-review after one file changes stays near 1 ms.
+
+### Fixes
+
+- Strings continued with a trailing backslash no longer confuse the text cleaner, so the code after them is read correctly.
+
+### Apps
+
+- Web: Logic and Complexity filters, colours and icons; "How it works" describes the new checks.
+- Mac: Logic and Complexity kinds; Logic sits under Bugs and Complexity under Speed. Version 3.4.0.
+
 ## 3.3
 
 The review engine, model and evaluation were rebuilt around real code. The interface and every earlier feature stay.

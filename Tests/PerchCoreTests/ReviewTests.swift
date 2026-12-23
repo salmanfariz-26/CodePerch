@@ -34,7 +34,8 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     equal(dups.first?.line, 2)
     try t.testClassifier()
     try t.testSharedEngine()
-    print("12 local checks passed")
+    try t.testLogicAndComplexity()
+    print("13 local checks passed")
   }
   func testClassifier() throws {
     let root = try folder()
@@ -64,6 +65,19 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     expect(report.findings.contains { $0.path == "pick.swift" && $0.kind == .speed })
     // A second scan of unchanged files gives the same answer from the engine's cache.
     equal(try Scanner.scan(root).findings.map(\.id), report.findings.map(\.id))
+  }
+  func testLogicAndComplexity() throws {
+    let root = try folder()
+    try write("def pick(kind):\n    if kind == 'a' or 'b':\n        return 1\n    return 0", "pick.py", root)
+    try write("def fib(n):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)", "fib.py", root)
+    let report = try Scanner.scan(root)
+    let always = report.findings.first { $0.path == "pick.py" && $0.title == "Condition is always true" }
+    equal(always?.kind, .logic)
+    equal(always?.kind.group, .issue)
+    equal(always?.line, 2)
+    let growth = report.findings.first { $0.path == "fib.py" && $0.title == "Exponential recursion" }
+    equal(growth?.kind, .complexity)
+    equal(growth?.kind.group, .speed)
   }
   func folder() throws -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

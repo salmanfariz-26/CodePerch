@@ -8,3 +8,4 @@ ml/.venv/
 __pycache__/
 ml/data/candidates.jsonl
 .playwright-mcp/
+ml/results/structure_sample.json
