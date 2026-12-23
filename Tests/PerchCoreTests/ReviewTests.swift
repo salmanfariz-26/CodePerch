@@ -35,7 +35,8 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     try t.testClassifier()
     try t.testSharedEngine()
     try t.testLogicAndComplexity()
-    print("13 local checks passed")
+    try t.testAcrossFiles()
+    print("14 local checks passed")
   }
   func testClassifier() throws {
     let root = try folder()
@@ -78,6 +79,18 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     let growth = report.findings.first { $0.path == "fib.py" && $0.title == "Exponential recursion" }
     equal(growth?.kind, .complexity)
     equal(growth?.kind.group, .speed)
+  }
+  func testAcrossFiles() throws {
+    let root = try folder()
+    try write("", "pkg/__init__.py", root)
+    try write("def area(width, height):\n    return width * height", "pkg/shapes.py", root)
+    try write("from pkg.shapes import area, volume\nprint(area(1, 2, 3))", "main.py", root)
+    let report = try Scanner.scan(root)
+    let call = report.findings.first { $0.path == "main.py" && $0.title == "Too many arguments" }
+    equal(call?.line, 2)
+    equal(call?.certainty, .confirmed)
+    expect(call?.reason.contains("pkg/shapes.py") == true)
+    expect(report.findings.contains { $0.path == "main.py" && $0.line == 1 && $0.title == "Imported name not found" })
   }
   func folder() throws -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

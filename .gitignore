@@ -9,3 +9,5 @@ __pycache__/
 ml/data/candidates.jsonl
 .playwright-mcp/
 ml/results/structure_sample.json
+ml/results/project_sample.json
+ml/results/project_misses.json

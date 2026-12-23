@@ -620,7 +620,6 @@ globalThis.PerchEngine = (() => {
       const live = new Set()
       for (const {path, text} of sources) {
         live.add(path)
-        if (notes.length >= 300) { limited = true; break }
         const h = hash(text)
         let entry = cache.get(path)
         if (!entry || entry.h !== h) {
@@ -633,7 +632,10 @@ globalThis.PerchEngine = (() => {
             if (l.length <= 8 || lines.slice(i, i + 6).filter(s => s.trim().length > 10).length < 4) continue
             blocks.push([i, raw.slice(i, i + 6).map(s => s.trim()).join('\n')])
           }
-          entry = {h, notes: analyzeFile(path, text), blocks}
+          const fileNotes = analyzeFile(path, text)
+          const broken = fileNotes.some(n => n.rule === 'python-syntax' || n.rule === 'js-syntax')
+          const summary = globalThis.PerchProject && !broken ? PerchProject.summarize(path, lines, raw) : null
+          entry = {h, notes: fileNotes, blocks, summary}
           cache.set(path, entry)
           analyzed++
         } else reused++
@@ -654,9 +656,23 @@ globalThis.PerchEngine = (() => {
         }
       }
       for (const path of cache.keys()) if (!live.has(path)) cache.delete(path)
+      // Cross-file pass over the cached summaries of every live file.
+      let project = null
+      if (globalThis.PerchProject) {
+        const result = PerchProject.link([...live].map(p => cache.get(p) && cache.get(p).summary).filter(Boolean))
+        const perFile = new Map()
+        for (const n of result.notes) {
+          const key = n.path + '\n' + n.rule, count = (perFile.get(key) || 0) + 1
+          perFile.set(key, count)
+          if (count <= 5) notes.push({...n, order: order++})
+        }
+        project = result.stats
+      }
       notes.sort(rank)
+      // Every file is read (cross-file checks need them all); the list keeps the 300 most important.
+      if (notes.length > 300) { notes.length = 300; limited = true }
       for (const n of notes) delete n.order
-      return {notes, limited, analyzed, reused}
+      return {notes, limited, analyzed, reused, project}
     }
     return {review, clear: () => cache.clear()}
   }

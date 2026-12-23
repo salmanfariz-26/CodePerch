@@ -78,6 +78,9 @@ h2{font-size:25px;line-height:1.24;letter-spacing:-.7px;overflow-wrap:anywhere}
 .line b{display:inline-block;text-align:right;width:40px;margin-right:20px;color:#94a0a4;user-select:none;font-weight:400}
 .hit{background:#49362d;border-color:#ff8953}
 .hit b{color:#ffa474}
+.linked-cap{display:flex;align-items:center;gap:8px;margin:-8px 0 8px;color:var(--sub);font:13px/1.5 var(--mono);overflow-wrap:anywhere}
+.linked-cap svg{flex:none}
+.source.linked{margin:0 0 22px}
 .kw{color:#ffab82}.type{color:#9dcdf9}.str{color:#b4e6ca}
 .apply{font-size:15px;font-weight:650;margin-bottom:6px}
 .apply svg{color:var(--mint)}

@@ -1,7 +1,7 @@
 // Background review worker. It stays alive between reviews and keeps a
 // per-file cache, so only changed files are analysed again. The parser for
 // plain JavaScript is loaded the first time a .js/.mjs/.cjs file arrives.
-importScripts('pairs.js', 'model.js', 'structure.js', 'engine.js')
+importScripts('pairs.js', 'model.js', 'structure.js', 'project.js', 'engine.js')
 let session = PerchEngine.session(), parser = false
 self.onmessage = ({data}) => {
   if (data.type === 'reset') { session = PerchEngine.session(); return }

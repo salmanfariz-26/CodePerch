@@ -1,0 +1,703 @@
+// Cross-file understanding for Python, JavaScript/TypeScript and Java.
+// summarize() reads one file into a small summary: what it defines and exports
+// (with signatures), what it imports, and the calls it makes through those
+// imports. link() connects the summaries of a whole project and returns
+// findings that need more than one file: imported names that do not exist,
+// wrong argument counts and reversed arguments in calls to other files, and
+// circular imports. Summaries are cached per file by the engine's session, so
+// after an edit only the changed file is read again; link() itself only walks
+// maps. Dependency-free, shared by the web worker, Node and JavaScriptCore.
+globalThis.PerchProject = (() => {
+  const JS_EXT = /^(?:js|jsx|ts|tsx|mjs|cjs)$/
+  function langOf(path) {
+    const ext = path.split('.').pop().toLowerCase()
+    return ext === 'py' ? 'py' : ext === 'java' ? 'java' : JS_EXT.test(ext) ? 'js' : ''
+  }
+  // Top-level standard-library names. "import logging" means the standard
+  // module, not a project file that happens to be called logging.py.
+  const PY_STDLIB = new Set(('abc aifc argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 calendar cmath cmd code codecs ' +
+    'collections colorsys compileall concurrent configparser contextlib contextvars copy copyreg cProfile csv ctypes curses dataclasses datetime ' +
+    'dbm decimal difflib dis doctest email encodings enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc ' +
+    'getopt getpass gettext glob graphlib grp gzip hashlib heapq hmac html http imaplib importlib inspect io ipaddress itertools json keyword ' +
+    'linecache locale logging lzma mailbox marshal math mimetypes mmap multiprocessing netrc numbers operator optparse os pathlib pdb pickle ' +
+    'pkgutil platform plistlib poplib posix pprint profile pstats pty pwd py_compile pyclbr pydoc queue quopri random re readline reprlib ' +
+    'resource rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtplib socket socketserver sqlite3 ssl stat ' +
+    'statistics string stringprep struct subprocess symtable sys sysconfig syslog tabnanny tarfile tempfile termios textwrap threading time ' +
+    'timeit tkinter token tokenize tomllib trace traceback tracemalloc tty turtle types typing unicodedata unittest urllib uuid venv warnings ' +
+    'wave weakref webbrowser winreg wsgiref xml xmlrpc zipapp zipfile zipimport zlib zoneinfo __future__').split(' '))
+
+  // ---- text helpers. C is the cleaned text (strings masked, comments removed)
+  // padded so every offset matches R, the raw text.
+  function texts(lines, raw) {
+    const C = lines.map((l, i) => l.padEnd((raw[i] || '').length)).join('\n'), R = raw.join('\n')
+    const starts = [0]
+    for (let i = 0; i < R.length; i++) if (R.charCodeAt(i) === 10) starts.push(i + 1)
+    // Skips a leading `;`/newline and spaces, which several patterns match before the statement.
+    const lineAt = off => { while (off < C.length && /[;\s]/.test(C[off])) off++; let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= off) lo = mid; else hi = mid - 1 } return lo }
+    return {C, R, lineAt, lineStart: i => starts[Math.min(i, starts.length - 1)]}
+  }
+  // The offset of the bracket that closes the one at `open`, or -1.
+  function closing(C, open, limit = 4000) {
+    let depth = 0
+    for (let k = open, end = Math.min(C.length, open + limit); k < end; k++) {
+      const c = C[k]
+      if (c === '(' || c === '[' || c === '{') depth++
+      else if ((c === ')' || c === ']' || c === '}') && --depth === 0) return k
+    }
+    return -1
+  }
+  // Top-level comma spans of C[from, to): [start, end] pairs, trimmed.
+  // R, when given, is the raw text: a span that is blank in C only because it
+  // holds a masked multi-line string still counts.
+  function spans(C, from, to, R = null) {
+    const out = []
+    let depth = 0, start = from
+    // Blank in C but not in R: a masked multi-line string counts, a comment does not.
+    const blank = (a, b) => !/\S/.test(C.slice(a, b)) && !(R && /^\s*(?:[rbfuRBFU]{0,2}['"`])/.test(R.slice(a, b)))
+    const push = end => {
+      let a = start, b = end
+      while (a < b && /\s/.test(C[a])) a++
+      while (b > a && /\s/.test(C[b - 1])) b--
+      if (b <= a && R) { a = start; b = end; while (a < b && /\s/.test(R[a])) a++; while (b > a && /\s/.test(R[b - 1])) b-- }
+      if (b > a && !blank(a, b)) out.push([a, b])
+    }
+    for (let k = from; k < to; k++) {
+      const c = C[k]
+      if (c === '(' || c === '[' || c === '{') depth++
+      else if (c === ')' || c === ']' || c === '}') depth--
+      else if (c === ',' && depth === 0) {
+        // Python: the commas of a lambda's parameters do not end the argument.
+        const part = C.slice(start, k)
+        if (/^\s*(?:[A-Za-z_]\w*\s*=\s*)?lambda\b[^:]*$/.test(part)) continue
+        // A generator argument's tuple target: f(x for a, b in pairs).
+        if (/\bfor\b(?![\s\S]*\bin\b)/.test(part) && /\bfor\b/.test(part) && !/[([{]/.test(part.slice(part.lastIndexOf('for')))) continue
+        push(k); start = k + 1
+      }
+    }
+    push(to)
+    return out
+  }
+  const unquote = s => s.trim().replace(/^['"`]|['"`]$/g, '')
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+  // The calls through each imported binding: `name(...)` and, for modules and
+  // namespaces, `alias.member(...)`. Arguments keep both texts: cleaned to count
+  // and classify them, raw to give the model the real names.
+  // A call that a test expects to fail: inside `with pytest.raises(TypeError)`,
+  // `assertRaises(TypeError)` or `expect(() => ...).toThrow()`, up to 3 lines above.
+  const EXPECTS_ERROR = /raises\(\s*\(?\s*(?:TypeError|Exception)|assertRaises(?:Regex)?\(\s*\(?\s*(?:TypeError|Exception)|toThrow|assert\.throws/
+  function callsTo(bindings, t, skipLines) {
+    const calls = [], rawLines = t.R.split('\n')
+    if (!bindings.size) return calls
+    // One pass over every call: a.b.c(...) is a call of binding a.b.c, or of member c of binding a.b.
+    for (const m of t.C.matchAll(/(?<![\w$.])(?:new\s+)?([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*\(/g)) {
+      const chain = m[1].replace(/\s+/g, ''), dot = chain.lastIndexOf('.')
+      let alias = chain, member = '', b = bindings.get(chain)
+      if (b && b.kind === 'module') continue  // calling a module object itself
+      if (!b && dot > 0) { alias = chain.slice(0, dot); member = chain.slice(dot + 1); b = bindings.get(alias) }
+      if (!b) continue
+      const open = m.index + m[0].length - 1, line = t.lineAt(m.index)
+      if (skipLines.has(line)) continue
+      const close = closing(t.C, open)
+      if (close < 0) continue
+      const args = spans(t.C, open + 1, close, t.R).map(([a, z]) => ({clean: t.C.slice(a, z), raw: t.R.slice(a, z).replace(/\s*\n\s*/g, ' ')}))
+      const expectsError = EXPECTS_ERROR.test(rawLines.slice(Math.max(0, line - 3), line + 1).join('\n'))
+      // Inside a reflected operator (__radd__, __rmod__...) arguments are swapped on purpose.
+      const reflected = rawLines.slice(Math.max(0, line - 8), line + 1).some(x => /\bdef\s+__r[a-z]+__\s*\(/.test(x))
+      calls.push({alias, binding: b, member, line, args, expectsError, reflected})
+      if (calls.length >= 5000) break  // large test files make thousands of calls
+    }
+    return calls
+  }
+
+  // ---------------------------------------------------------------- Python
+  function pyParams(text, method) {
+    let positional = [], required = 0, variadic = false, varkw = false, star = false
+    const kwonly = [], all = []
+    spans(text, 0, text.length).forEach(([a, z], k) => {
+      const p = text.slice(a, z).trim()
+      if (k === 0 && method && /^(?:self|cls)\b/.test(p)) return
+      if (p === '/') return
+      if (p === '*') { star = true; return }
+      if (p.startsWith('**')) { varkw = true; return }
+      if (p.startsWith('*')) { variadic = true; star = true; return }
+      const name = p.split(/[:=]/)[0].trim(), optional = p.includes('=')
+      all.push(name)
+      if (star) kwonly.push({name, required: !optional})
+      else { positional.push(name); if (!optional) required++ }
+    })
+    return {params: positional, required, max: positional.length, variadic, varkw, kwonly, names: all}
+  }
+
+  function summarizePython(path, lines, raw) {
+    const t = texts(lines, raw)
+    // Which lines start a statement, and which statements sit at module level.
+    const n = lines.length, start = new Array(n).fill(true), indent = new Array(n).fill(0)
+    let depth = 0
+    for (let i = 0; i < n; i++) {
+      if (depth > 0 || (i > 0 && /\\\s*$/.test(lines[i - 1]))) start[i] = false
+      indent[i] = lines[i].match(/^\s*/)[0].replace(/\t/g, '        ').length
+      for (const c of lines[i]) { if (c === '(' || c === '[' || c === '{') depth++; else if (c === ')' || c === ']' || c === '}') depth = Math.max(0, depth - 1) }
+    }
+    const names = new Set(), defs = new Map(), moduleLevel = new Array(n).fill(false), reassigned = new Set()
+    const stack = []
+    // Names that can appear without a visible definition make the module "open".
+    let open = /\bglobals\s*\(\s*\)|\bexec\s*\(|sys\.modules\s*\[\s*__name__\s*\]|\bvars\s*\(\s*\)\s*\[|__all__\s*(?:\.\s*(?:append|extend|insert)\s*\(|\+=)/.test(t.C)
+    for (const d of ['__name__', '__file__', '__doc__', '__path__', '__spec__', '__loader__', '__package__', '__builtins__', '__dict__', '__version__']) names.add(d)
+    const bindTargets = text => {
+      for (const v of text.split(',')) { const m = /^\s*\*?\s*\(?\s*([A-Za-z_]\w*)\s*\)?\s*$/.exec(v.split(':')[0]); if (m) names.add(m[1]) }
+    }
+    for (let i = 0; i < n; i++) {
+      const l = lines[i], tr = l.trim()
+      if (!start[i] || !tr) continue
+      while (stack.length && indent[i] <= stack[stack.length - 1].indent) stack.pop()
+      const top = stack[stack.length - 1]
+      const head = /^(?:async\s+)?(def|class)\s+([A-Za-z_]\w*)/.exec(tr)
+      if (!stack.length) {
+        moduleLevel[i] = true
+        if (head) {
+          names.add(head[2])
+          if (head[2] === '__getattr__') open = true
+          const decorated = i > 0 && /^\s*@/.test(lines[i - 1])
+          const off = t.C.indexOf('(', t.C.indexOf(head[2], t.lineStart(i)))
+          if (head[1] === 'def') {
+            const close = off >= 0 ? closing(t.C, off) : -1
+            const sig = close > 0 ? pyParams(t.C.slice(off + 1, close), false) : null
+            defs.set(head[2], defs.has(head[2]) ? {kind: 'def', line: i, sig: null} : {kind: 'def', line: i, sig: decorated ? null : sig, decorated})
+          } else {
+            const lineStart = t.lineStart(i), paren = lines[i].indexOf('(')
+            const closeB = paren >= 0 && paren < lines[i].indexOf(head[2]) + head[2].length + 3 ? closing(t.C, lineStart + paren) : -1
+            const bases = closeB > 0 ? [null, t.C.slice(lineStart + paren + 1, closeB)] : null
+            const plain = !bases || !bases[1].trim() || /^\s*object\s*$/.test(bases[1])
+            defs.set(head[2], {kind: 'class', line: i, sig: decorated || /metaclass/.test(bases ? bases[1] : '') ? null : plain ? {params: [], required: 0, max: 0, variadic: false, varkw: false, kwonly: [], names: []} : null, inherits: !plain, decorated})
+          }
+        } else {
+          let m
+          if ((m = /^type\s+([A-Za-z_]\w*)/.exec(tr))) names.add(m[1])
+          else if (/^[A-Za-z_(*]/.test(tr) && /=/.test(tr)) {
+            // a = b = value: every target left of the last top-level "=".
+            const parts = tr.split(/(?<![=!<>+\-*/%&|^@:])=(?!=)/)
+            for (const target of parts.slice(0, -1)) if (/^[\w\s,*()]+(?::.*)?$/.test(target.trim())) bindTargets(target.split(':')[0])
+          }
+          else if ((m = /^for\s+(.+?)\s+in\b/.exec(tr))) bindTargets(m[1])
+          if ((m = /^(?:with|except)\b.*\bas\s+\(?([\w\s,]+)\)?\s*:/.exec(tr))) bindTargets(m[1])
+          for (const w of tr.matchAll(/\b([A-Za-z_]\w*)\s*:=/g)) names.add(w[1])
+        }
+      } else if (top && top.kind === 'class' && stack.length === 1 && head && head[1] === 'def' && (head[2] === '__init__' || head[2] === '__new__')) {
+        const d = defs.get(top.name)
+        if (d && d.kind === 'class' && !d.decorated && !/metaclass/.test(lines[top.line])) {
+          if (head[2] === '__new__') d.sig = null
+          else {
+            const decorated = i > 0 && /^\s*@/.test(lines[i - 1])
+            const off = t.C.indexOf('(', t.lineStart(i) + l.indexOf('__init__'))
+            const close = off >= 0 ? closing(t.C, off) : -1
+            d.sig = !decorated && close > 0 ? pyParams(t.C.slice(off + 1, close), true) : null
+            d.inherits = false
+          }
+        }
+      }
+      if (head) stack.push({indent: indent[i], kind: head[1], name: head[2], line: i})
+    }
+    for (const [name, d] of defs) if (d.kind === 'class' && d.inherits) d.sig = null
+
+    // Imports, anywhere in the file; module-level ones also make the import graph.
+    const imports = [], bindings = new Map()
+    for (const m of t.C.matchAll(/^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|(?:[^\n]*\\\n)*[^\n]*)/gm)) {
+      const line = t.lineAt(m.index), list = m[3].replace(/[()\\]/g, ' ')
+      const items = list.split(',').map(s => s.trim()).filter(Boolean).map(s => { const p = s.split(/\s+as\s+/); return {name: p[0].trim(), as: (p[1] || p[0]).trim()} })
+      const star = items.some(x => x.name === '*')
+      if (star) open = true
+      imports.push({line, level: m[1].length, module: m[2], items, star, top: moduleLevel[line]})
+      for (const it of items) if (it.name !== '*') {
+        names.add(it.as)
+        const prev = bindings.get(it.as), next = {kind: 'name', level: m[1].length, module: m[2], name: it.name, line}
+        bindings.set(it.as, prev && (prev.module !== next.module || prev.name !== next.name || prev.level !== next.level) ? {kind: 'ambiguous'} : next)
+      }
+    }
+    for (const m of t.C.matchAll(/^[ \t]*import[ \t]+([^\n]+)/gm)) {
+      const line = t.lineAt(m.index)
+      for (const part of m[1].split(',')) {
+        const p = part.trim().split(/\s+as\s+/), module = p[0].trim()
+        if (!/^[\w.]+$/.test(module)) continue
+        imports.push({line, level: 0, module, items: [], star: false, top: moduleLevel[line], plain: true})
+        const alias = p[1] ? p[1].trim() : module
+        names.add(alias.split('.')[0])
+        const prev = bindings.get(alias)
+        bindings.set(alias, prev && prev.module !== module ? {kind: 'ambiguous'} : {kind: 'module', level: 0, module, line})
+      }
+    }
+    // A binding that is also assigned or defined elsewhere in the file may not
+    // be the import any more: calls through it are not checked.
+    const called = new Set()
+    for (const m of t.C.matchAll(/(?<![\w$.])([A-Za-z_][\w.]*)\s*\(/g)) { called.add(m[1]); const k = m[1].lastIndexOf('.'); if (k > 0) called.add(m[1].slice(0, k)) }
+    for (const alias of bindings.keys()) {
+      if (!called.has(alias)) continue
+      const a = esc(alias)
+      if (new RegExp('^[ \\t]*(?:' + a + '\\s*(?::[^=\\n]*)?=(?!=)|(?:async\\s+)?def\\s+' + a + '\\b|class\\s+' + a + '\\b|for\\s+' + a + '\\s+in\\b)|\\bas\\s+' + a + '\\s*:|\\bglobal\\s+[\\w\\s,]*\\b' + a + '\\b', 'm').test(t.C))
+        reassigned.add(alias)
+    }
+    for (const a of reassigned) bindings.delete(a)
+    for (const [a, b] of [...bindings]) if (b.kind === 'ambiguous') bindings.delete(a)
+    const importLines = new Set(imports.map(x => x.line))
+    const calls = callsTo(bindings, t, importLines)
+    const all = /^__all__\s*=\s*[[(]([^\])]*)[\])]/m.exec(t.R)
+    return {lang: 'py', path, names, defs, open, imports, calls,
+      exported: all ? new Set([...all[1].matchAll(/['"](\w+)['"]/g)].map(x => x[1])) : null}
+  }
+
+  // ---------------------------------------------------------------- JS / TS
+  function jsParams(text) {
+    const params = [], parts = spans(text, 0, text.length)
+    let required = 0, rest = false
+    for (const [a, z] of parts) {
+      const p = text.slice(a, z).trim()
+      if (p.startsWith('...')) { rest = true; break }
+      const name = (/^([A-Za-z_$][\w$]*)/.exec(p) || [])[1]
+      if (!name || name === 'this') return null  // destructured or typed `this`: no plain names
+      params.push(name)
+      if (!/[=?]/.test(p.slice(name.length).split(':')[0]) && !/^\w+\s*\?/.test(p)) required++
+    }
+    return {params, required, max: params.length, variadic: rest}
+  }
+  function summarizeJs(path, lines, raw) {
+    const t = texts(lines, raw)
+    const spec = (a, z) => unquote(t.R.slice(a, z))
+    const exports = new Map(), imports = [], bindings = new Map(), stars = []
+    let open = false, esm = false, cjs = false, cjsWhole = false
+    const exp = (name, off, sig = null) => exports.set(name, {line: t.lineAt(off), sig})
+    // import ... from '...'
+    for (const m of t.C.matchAll(/(?:^|[;\n])[ \t]*import[ \t]+(type[ \t]+)?(?:([A-Za-z_$][\w$]*)[ \t]*,?[ \t]*)?(?:\{([^}]*)\}|\*[ \t]*as[ \t]+([A-Za-z_$][\w$]*))?[ \t\n]*from[ \t]*(Q *)/g)) {
+      esm = true
+      const at = m.index + m[0].lastIndexOf('Q'), s = spec(at, m.index + m[0].length), line = t.lineAt(m.index + m[0].indexOf('import'))
+      const items = []
+      if (m[2] && m[2] !== 'type') items.push({name: 'default', as: m[2]})
+      if (m[3]) for (const part of m[3].split(',')) {
+        const p = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/)
+        if (p[0]) items.push({name: p[0].trim(), as: (p[1] || p[0]).trim(), type: /^\s*type\s/.test(part)})
+      }
+      imports.push({line, spec: s, items, typeOnly: !!m[1], kind: m[4] ? 'namespace' : 'esm'})
+      for (const it of items) bindings.set(it.as, {kind: 'name', spec: s, name: it.name, line})
+      if (m[4]) bindings.set(m[4], {kind: 'module', spec: s, line})
+    }
+    // export ... from '...'
+    for (const m of t.C.matchAll(/(?:^|[;\n])[ \t]*export[ \t]+(type[ \t]+)?(?:\*(?:[ \t]+as[ \t]+([A-Za-z_$][\w$]*))?|\{([^}]*)\})[ \t\n]*from[ \t]*(Q *)/g)) {
+      esm = true
+      const at = m.index + m[0].lastIndexOf('Q'), s = spec(at, m.index + m[0].length), line = t.lineAt(m.index + m[0].indexOf('export'))
+      if (m[3] !== undefined) {
+        const items = []
+        for (const part of m[3].split(',')) {
+          const p = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/)
+          if (!p[0]) continue
+          items.push({name: p[0].trim(), as: (p[1] || p[0]).trim()})
+          exports.set((p[1] || p[0]).trim(), {line, sig: null})
+        }
+        imports.push({line, spec: s, items, typeOnly: !!m[1], kind: 'reexport'})
+      } else if (m[2]) { exports.set(m[2], {line, sig: null}); imports.push({line, spec: s, items: [], typeOnly: !!m[1], kind: 'namespace'}) }
+      else { stars.push(s); imports.push({line, spec: s, items: [], typeOnly: !!m[1], kind: 'star'}) }
+    }
+    // export { a, b as c }
+    for (const m of t.C.matchAll(/(?:^|[;\n])[ \t]*export[ \t]+(?:type[ \t]+)?\{([^}]*)\}(?![ \t\n]*from)/g)) {
+      esm = true
+      for (const part of m[1].split(',')) {
+        const p = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/)
+        if (p[0]) exp((p[1] || p[0]).trim(), m.index)
+      }
+    }
+    // export function / class / const / type ...
+    for (const m of t.C.matchAll(/(?:^|[;\n])[ \t]*export[ \t]+(?:declare[ \t]+)?(default[ \t]+)?(?:(?:async|abstract)[ \t]+)*(function[ \t]*\*?|class|const|let|var|type|interface|enum|namespace|module)?[ \t]*([A-Za-z_$][\w$]*)?/g)) {
+      esm = true
+      if (m[1]) { exp('default', m.index); continue }
+      if (!m[2]) { if (/export[ \t]*=/.test(m[0] + t.C.slice(m.index + m[0].length, m.index + m[0].length + 3))) open = true; continue }
+      if (/^(?:const|let|var)$/.test(m[2])) {
+        const rest = t.C.slice(m.index + m[0].length - (m[3] || '').length, m.index + m[0].length + 400)
+        const d = /^\s*\{([^}]*)\}\s*=/.exec(rest)
+        if (d) { for (const v of d[1].split(',')) { const k = (/(?:^|:)\s*([A-Za-z_$][\w$]*)\s*(?:=.*)?$/.exec(v.trim()) || [])[1]; if (k) exp(k, m.index) } continue }
+        if (!m[3]) continue
+        const fn = /^[A-Za-z_$][\w$]*\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*)?(?:<[^>]*>)?\(/.exec(rest)
+        let sig = null
+        if (fn) { const off = m.index + m[0].length - m[3].length + fn[0].length - 1, close = closing(t.C, off); if (close > 0 && (/^\s*(?::[^=>{]+)?(?:=>|\{)/.test(t.C.slice(close + 1, close + 80)))) sig = jsParams(t.C.slice(off + 1, close)) }
+        exp(m[3], m.index, sig)
+      } else if (m[3]) {
+        let sig = null
+        if (/^function/.test(m[2])) {
+          const off = t.C.indexOf('(', m.index + m[0].length), close = off >= 0 ? closing(t.C, off) : -1
+          if (close > 0 && /^[\s<>\w,]*$/.test(t.C.slice(m.index + m[0].length, off))) sig = jsParams(t.C.slice(off + 1, close))
+        }
+        exp(m[3], m.index, sig)
+      }
+    }
+    // CommonJS
+    for (const m of t.C.matchAll(/(?<![\w$.])module\.exports[ \t]*=[ \t]*/g)) {
+      cjs = true
+      const after = m.index + m[0].length
+      if (t.C[after] === '{') {
+        const close = closing(t.C, after)
+        if (close < 0) { open = true; continue }
+        for (const [a, z] of spans(t.C, after + 1, close)) {
+          const p = t.C.slice(a, z)
+          const k = (/^(?:async\s+|get\s+|set\s+|\*\s*)?([A-Za-z_$][\w$]*)\s*(?:[:(,]|$)/.exec(p) || [])[1]
+          if (k) exp(k, a)
+          else if (/^\.\.\./.test(p)) open = true
+        }
+      } else { cjsWhole = true; exp('default', m.index) }
+    }
+    for (const m of t.C.matchAll(/(?<![\w$.])(?:module\.)?exports\.([A-Za-z_$][\w$]*)[ \t]*=(?!=)/g)) { cjs = true; exp(m[1], m.index) }
+    if (/Object\.(?:assign|defineProperty|defineProperties)\(\s*(?:module\.)?exports\b|(?<![\w$.])(?:module\.)?exports\s*\[/.test(t.C)) open = true
+    // require()
+    for (const m of t.C.matchAll(/(?:const|let|var)[ \t]+(?:\{([^}]*)\}|([A-Za-z_$][\w$]*))[ \t]*=[ \t]*require[ \t]*\([ \t]*(Q *)\)([ \t]*\.[ \t]*([A-Za-z_$][\w$]*))?/g)) {
+      if (m[4] && (m[1] !== undefined || /^\s*\(/.test(t.C.slice(m.index + m[0].length)))) continue  // require(x).f(...) or {a} = require(x).b
+      cjs = true
+      const at = m.index + m[0].indexOf('Q', m[0].indexOf('require')), s = spec(at, at + m[3].length), line = t.lineAt(m.index)
+      const items = []
+      if (m[1] !== undefined) for (const part of m[1].split(',')) {
+        const p = part.trim().split(':')
+        const name = (/^([A-Za-z_$][\w$]*)/.exec(p[0].trim()) || [])[1]
+        if (name) items.push({name, as: ((/^\s*([A-Za-z_$][\w$]*)/.exec(p[1] || '') || [])[1]) || name})
+      } else if (m[5]) items.push({name: m[5], as: m[2]})
+      imports.push({line, spec: s, items, typeOnly: false, kind: 'require'})
+      if (m[2] && !m[5]) bindings.set(m[2], {kind: 'module', spec: s, line})
+      for (const it of items) bindings.set(it.as, {kind: 'name', spec: s, name: it.name, line})
+    }
+    for (const alias of [...bindings.keys()])
+      if (new RegExp('(?<![\\w$.])' + esc(alias) + '\\s*=(?![=>])|function\\s+' + esc(alias) + '\\b|class\\s+' + esc(alias) + '\\b').test(t.C)) bindings.delete(alias)
+    const calls = callsTo(new Map([...bindings].filter(([, b]) => /^\.{1,2}\//.test(b.spec))), t, new Set(imports.map(x => x.line)))
+    return {lang: 'js', path, exports, imports, stars, calls, open, esm, cjs, cjsWhole, module: esm || cjs}
+  }
+
+  // ---------------------------------------------------------------- Java
+  function summarizeJava(path, lines, raw) {
+    const t = texts(lines, raw)
+    const pkg = (/^[ \t]*package[ \t]+([\w.]+)[ \t]*;/m.exec(t.C) || [])[1] || ''
+    const cls = path.split('/').pop().replace(/\.java$/, '')
+    const imports = [], bindings = new Map(), members = new Map()
+    for (const m of t.C.matchAll(/^[ \t]*import[ \t]+(static[ \t]+)?([\w.]+)[ \t]*;/gm)) {
+      if (m[1]) continue
+      const full = m[2], simple = full.split('.').pop()
+      imports.push({line: t.lineAt(m.index), full})
+      if (simple !== '*') bindings.set(simple, {full})
+    }
+    // Constructors and static methods of the public class, keyed by arity.
+    const P = PerchPairs.paramList
+    for (const m of t.C.matchAll(new RegExp('^[ \\t]*(?:public|protected)\\s+(static\\s+)?(?:final\\s+)?(?:(?:<[^>]*>\\s*)?[\\w$.<>\\[\\], ?]+\\s+)?(' + esc(cls) + '|[a-z][\\w$]*)\\s*\\(([^()]*)\\)', 'gm'))) {
+      const ctor = m[2] === cls && !m[1]
+      if (!ctor && !m[1]) continue
+      const params = P(m[3], 'java')
+      if (m[3].trim() && !params.length) continue
+      const key = (ctor ? '<init>' : m[2]) + '/' + params.length
+      members.set(key, members.has(key) ? null : {params, line: t.lineAt(m.index)})
+    }
+    const calls = []
+    for (const m of t.C.matchAll(/(?<![\w$.])(?:new\s+([A-Z][\w$]*)|([A-Z][\w$]*)\s*\.\s*([a-z][\w$]*))\s*\(/g)) {
+      const open = m.index + m[0].length - 1, close = closing(t.C, open)
+      if (close < 0) continue
+      const args = spans(t.C, open + 1, close).map(([a, z]) => ({clean: t.C.slice(a, z), raw: t.R.slice(a, z).replace(/\s*\n\s*/g, ' ')}))
+      calls.push({alias: m[1] || m[2], member: m[1] ? '<init>' : m[3], line: t.lineAt(m.index), args})
+      if (calls.length >= 5000) break  // large test files make thousands of calls
+    }
+    return {lang: 'java', path, pkg, cls, imports, bindings, members, calls}
+  }
+
+  function summarize(path, lines, raw) {
+    const lang = langOf(path)
+    try {
+      return lang === 'py' ? summarizePython(path, lines, raw) : lang === 'js' ? summarizeJs(path, lines, raw) : lang === 'java' ? summarizeJava(path, lines, raw) : null
+    } catch { return null }
+  }
+
+  // ---------------------------------------------------------------- linking
+  const dirOf = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : ''
+  function normalize(parts) {
+    const out = []
+    for (const p of parts) { if (!p || p === '.') continue; if (p === '..') { if (!out.length) return null; out.pop() } else out.push(p) }
+    return out.join('/')
+  }
+  // One edit apart (two for long names), where swapping two neighbouring letters is one edit.
+  function near(a, b) {
+    if (Math.abs(a.length - b.length) > 2 || a === b) return false
+    const d = Array.from({length: a.length + 1}, () => new Array(b.length + 1).fill(0))
+    for (let i = 0; i <= a.length; i++) d[i][0] = i
+    for (let j = 0; j <= b.length; j++) d[0][j] = j
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
+    }
+    return d[a.length][b.length] <= (a.length > 6 ? 2 : 1)
+  }
+
+  function link(summaries, options = {}) {
+    const notes = [], byPath = new Map(), trace = []
+    for (const s of summaries) if (s) byPath.set(s.path, s)
+    const stats = {files: byPath.size, imports: 0, resolved: 0, calls: 0}
+    const edges = new Map()  // path -> [{to, line}], module-level imports only
+    const edge = (from, to, line) => { if (from === to) return; if (!edges.has(from)) edges.set(from, []); edges.get(from).push({to, line}) }
+    const note = (path, line, kind, severity, certainty, title, reason, why, action, rule, related, extra = {}) =>
+      notes.push({path, line: line + 1, kind, severity, certainty, title, reason, why, action, suggestion: extra.suggestion || '', rule, related, ...extra})
+    const label = (path, line, text) => ({path, line: line + 1, label: text})
+
+    // -- Python: module index. A file is reachable by every dotted suffix of its
+    // path; a suffix resolves only when one file matches it.
+    const pyFiles = [...byPath.values()].filter(s => s.lang === 'py')
+    const pyIndex = new Map(), packages = new Set(), pyDirs = new Set()
+    for (const s of pyFiles) {
+      const segs = s.path.replace(/\.py$/, '').split('/')
+      const isInit = segs[segs.length - 1] === '__init__'
+      if (isInit) { segs.pop(); packages.add(segs.join('/')) }
+      for (let k = 1; k < segs.length; k++) pyDirs.add(segs.slice(0, k).join('/'))
+      for (let k = 0; k < segs.length; k++) {
+        const key = segs.slice(k).join('.')
+        if (!pyIndex.has(key)) pyIndex.set(key, [])
+        pyIndex.get(key).push({s, root: segs.slice(0, k).join('/')})
+      }
+    }
+    const pyModuleAt = dir => byPath.get(dir + '.py') || byPath.get(dir + '/__init__.py') || null
+    function resolvePy(imp, from) {
+      if (imp.level) {
+        let base = dirOf(from).split('/').filter(Boolean)
+        for (let k = 1; k < imp.level; k++) { if (!base.length) return null; base.pop() }
+        const dir = normalize([...base, ...imp.module.split('.').filter(Boolean)])
+        if (dir === null) return null
+        const s = imp.module ? pyModuleAt(dir) : byPath.get((dir ? dir + '/' : '') + '__init__.py')
+        return s ? {s, dir: s.path.endsWith('__init__.py') ? dirOf(s.path) : null} : pyDirs.has(dir) ? {s: null, dir} : null
+      }
+      const first = imp.module.split('.')[0]
+      if (PY_STDLIB.has(first) || !imp.module) return null
+      const found = (pyIndex.get(imp.module) || []).filter(c => {
+        if (c.root && packages.has(c.root)) return false  // a folder inside a package is not an import root
+        const top = (c.root ? c.root + '/' : '') + first
+        return imp.module.includes('.') ? packages.has(top) || pyDirs.has(top) : true
+      })
+      const local = found.filter(c => !c.root || from.startsWith(c.root + '/'))
+      const pick = local.length === 1 ? local[0] : found.length === 1 ? found[0] : null
+      if (pick && !imp.module.includes('.') && pick.root && !from.startsWith(pick.root + '/')) return null
+      return pick ? {s: pick.s, dir: pick.s.path.endsWith('__init__.py') ? dirOf(pick.s.path) : null} : null
+    }
+
+    for (const s of pyFiles) {
+      const targets = new Map()  // binding -> {target summary, name}
+      for (const imp of s.imports) {
+        stats.imports++
+        const r = resolvePy(imp, s.path)
+        if (options.trace) trace.push({path: s.path, line: imp.line + 1, level: imp.level, module: imp.module, target: r ? (r.s ? r.s.path : r.dir + '/') : null})
+        if (!r) continue
+        stats.resolved++
+        if (r.s && imp.top) edge(s.path, r.s.path, imp.line)
+        if (imp.plain) continue
+        for (const it of imp.items) {
+          if (it.name === '*') continue
+          const sub = r.dir !== null ? pyModuleAt((r.dir ? r.dir + '/' : '') + it.name) : null
+          if (sub) { if (imp.top) edge(s.path, sub.path, imp.line); continue }
+          if (r.dir !== null && pyDirs.has((r.dir ? r.dir + '/' : '') + it.name)) continue
+          if (!r.s) {
+            note(s.path, imp.line, 'Error', 'high', 'likely', 'Imported name not found',
+              it.name + ' is neither a module nor a package inside ' + r.dir + '/.',
+              'Python raises ImportError when this line runs.', 'Check the spelling, or add the module ' + it.name + '.py.', 'import-missing', [])
+            continue
+          }
+          if (r.s.names.has(it.name)) { targets.set(it.as, {t: r.s, name: it.name}); continue }
+          if (r.s.open) continue
+          const close = [...r.s.names].find(x => near(it.name, x))
+          // A package can hold compiled submodules (.so, .pyd) that are not in the review,
+          // so a missing name in __init__.py is reported only as a likely typo of a defined one.
+          if (r.dir !== null && (!close || it.name.startsWith('_') || close === it.name.replace(/^_+/, ''))) continue
+          note(s.path, imp.line, 'Error', 'high', 'likely', 'Imported name not found',
+            it.name + ' is not defined in ' + r.s.path + '.' + (close ? ' It does define ' + close + '.' : ''),
+            'Python raises ImportError when this line runs, so nothing that imports this file works.',
+            close ? 'Import ' + close + ' instead, or add ' + it.name + ' to ' + r.s.path + '.' : 'Check the spelling, or define ' + it.name + ' in ' + r.s.path + '.',
+            'import-missing', [label(r.s.path, 0, 'Module ' + r.s.path)], close ? {suggestion: close} : {})
+        }
+      }
+      // Calls into other files: name(...) for imported names, alias.f(...) for modules.
+      for (const c of s.calls) {
+        let target, name
+        if (c.member && c.binding.kind === 'name') {
+          // `from pkg import mod` then mod.f(): follow it only when mod is a submodule.
+          const r = resolvePy({level: c.binding.level, module: c.binding.module, items: []}, s.path)
+          const sub = r && r.dir !== null ? pyModuleAt((r.dir ? r.dir + '/' : '') + c.binding.name) : null
+          if (!sub) continue
+          target = sub; name = c.member
+        } else if (c.member) {
+          const r = resolvePy({level: 0, module: c.binding.module, items: []}, s.path)
+          if (!r || !r.s) continue
+          target = r.s; name = c.member
+        } else {
+          const tg = targets.get(c.alias)
+          if (!tg) continue
+          target = tg.t; name = tg.name
+        }
+        const d = target.defs.get(name)
+        if (!d || c.expectsError) continue
+        stats.calls++
+        const where = target.path + ', line ' + (d.line + 1), rel = [label(target.path, d.line, (d.kind === 'class' ? 'class ' : 'def ') + name + ' in ' + target.path)]
+        const shown = c.member ? c.alias + '.' + name : c.alias
+        if (!d.sig) continue
+        const args = c.args
+        if (args.some(a => /^\*/.test(a.clean.trim()))) continue
+        const kw = args.filter(a => /^[A-Za-z_]\w*\s*=(?!=)/.test(a.clean.trim()))
+        const positional = args.length - kw.length
+        const sure = d.kind === 'class' ? 'likely' : 'confirmed'
+        const what = d.kind === 'class' ? name + '()' : name
+        if (!d.sig.variadic && positional > d.sig.max)
+          note(s.path, c.line, 'Bug risk', 'high', sure, 'Too many arguments',
+            what + ' takes ' + d.sig.max + ' positional argument' + (d.sig.max === 1 ? '' : 's') + ' (' + where + '), but this call passes ' + positional + '.',
+            'Python raises TypeError when this line runs.', 'Remove the extra argument, or add the parameter in ' + target.path + '.', 'cross-file-arg-count', rel)
+        else if (!kw.length && positional < d.sig.required)
+          note(s.path, c.line, 'Bug risk', 'high', sure, 'Missing argument',
+            what + ' needs ' + d.sig.required + ' argument' + (d.sig.required === 1 ? '' : 's') + ' (' + where + '), but this call passes ' + positional + '.',
+            'Python raises TypeError when this line runs.', 'Pass the missing value, or give the parameter a default in ' + target.path + '.', 'cross-file-arg-count', rel)
+        else if (!d.sig.varkw) {
+          const bad = kw.map(a => a.clean.trim().split('=')[0].trim()).find(k => !d.sig.names.includes(k))
+          if (bad) {
+            const close = d.sig.names.find(x => near(bad, x))
+            note(s.path, c.line, 'Bug risk', 'high', sure, 'Unknown keyword argument',
+              what + ' has no parameter called ' + bad + ' (' + where + ').' + (close ? ' It has ' + close + '.' : ''),
+              'Python raises TypeError when this line runs.', close ? 'Use ' + close + '=.' : 'Check the parameter names in ' + target.path + '.', 'cross-file-arg-count', rel)
+          } else if (!kw.length && !c.reflected) {
+            const m = PerchPairs.judge(shown, d.sig.params, args.map(a => a.raw), 'in ' + where, PerchModel)
+            if (m) notes.push({...m, path: s.path, line: c.line + 1, severity: m.falseAlarms && m.falseAlarms.count * 2000 <= m.falseAlarms.of ? 'high' : 'medium', rule: 'ml-argument-order', related: rel})
+          }
+        }
+      }
+    }
+
+    // -- JavaScript / TypeScript
+    const jsResolve = (from, spec) => {
+      if (!/^\.{1,2}\//.test(spec)) return null
+      const base = normalize([...dirOf(from).split('/'), ...spec.split('/')])
+      if (base === null) return null
+      const stem = base.replace(/\.(?:m|c)?js$|\.jsx$/, '')
+      for (const c of [base, base + '.ts', base + '.tsx', base + '.js', base + '.jsx', base + '.mjs', base + '.cjs', stem + '.ts', stem + '.tsx', stem + '.d.ts',
+        base + '/index.ts', base + '/index.tsx', base + '/index.js', base + '/index.jsx', base + '/index.mjs']) {
+        const s = byPath.get(c)
+        if (s && s.lang === 'js') return s
+      }
+      return null
+    }
+    const exportCache = new Map()
+    function exportsOf(s, seen = new Set()) {
+      if (exportCache.has(s.path)) return exportCache.get(s.path)
+      if (seen.has(s.path)) return {names: new Set(), open: true}
+      seen.add(s.path)
+      const names = new Set(s.exports.keys())
+      let open = s.open || (!s.module)
+      for (const spec of s.stars) {
+        const t = jsResolve(s.path, spec)
+        if (!t) { open = true; continue }
+        const sub = exportsOf(t, seen)
+        for (const n of sub.names) if (n !== 'default') names.add(n)
+        if (sub.open) open = true
+      }
+      const out = {names, open}
+      exportCache.set(s.path, out)
+      return out
+    }
+    const jsFiles = [...byPath.values()].filter(s => s.lang === 'js')
+    for (const s of jsFiles) {
+      for (const imp of s.imports) {
+        if (!/^\.{1,2}\//.test(imp.spec)) continue
+        stats.imports++
+        const t = jsResolve(s.path, imp.spec)
+        if (!t) continue
+        stats.resolved++
+        if (!imp.typeOnly && !imp.items.every(i => i.type)) edge(s.path, t.path, imp.line)
+        const ex = exportsOf(t)
+        if (ex.open) continue
+        for (const it of imp.items) {
+          if (ex.names.has(it.name)) continue
+          if (it.name === 'default' && (t.cjs && !t.esm)) continue
+          if (imp.kind === 'require' && t.cjsWhole) continue
+          if (imp.kind === 'require' && !t.cjs) continue
+          const close = [...ex.names].find(x => near(it.name, x))
+          const esmTarget = t.esm && !t.cjs
+          note(s.path, imp.line, imp.kind === 'require' ? 'Bug risk' : 'Error', 'high', esmTarget && imp.kind !== 'require' ? 'likely' : 'possible',
+            it.name === 'default' ? 'No default export' : 'Imported name not found',
+            (it.name === 'default' ? t.path + ' has no default export.' : it.name + ' is not exported by ' + t.path + '.') + (close ? ' It exports ' + close + '.' : ''),
+            imp.kind === 'require' ? 'The value is undefined, so the first use fails far from this line.' : 'The module fails to load, or the value is undefined after bundling.',
+            close ? 'Import ' + close + ' instead, or export ' + it.name + ' from ' + t.path + '.' : 'Check the spelling, or add the export to ' + t.path + '.',
+            'import-missing', [label(t.path, 0, 'Module ' + t.path)], close ? {suggestion: close} : {})
+        }
+      }
+      for (const c of s.calls) {
+        if (c.member && c.binding.kind === 'name') continue  // a method on an imported object: its type is unknown
+        const t = jsResolve(s.path, c.binding.spec), name = c.member || c.binding.name
+        if (!t) continue
+        const e = t.exports.get(name)
+        if (!e) continue
+        stats.calls++
+        if (!e.sig || c.args.length < 2 || c.reflected) continue
+        const m = PerchPairs.judge(c.member ? c.alias + '.' + name : c.alias, e.sig.params, c.args.map(a => a.raw), 'in ' + t.path + ', line ' + (e.line + 1), PerchModel)
+        if (m) notes.push({...m, path: s.path, line: c.line + 1, severity: m.falseAlarms && m.falseAlarms.count * 2000 <= m.falseAlarms.of ? 'high' : 'medium', rule: 'ml-argument-order',
+          related: [label(t.path, e.line, name + ' in ' + t.path)]})
+      }
+    }
+    // -- Java: constructors and static methods of classes in other files.
+    const javaFiles = [...byPath.values()].filter(s => s.lang === 'java')
+    const classes = new Map()
+    for (const s of javaFiles) classes.set((s.pkg ? s.pkg + '.' : '') + s.cls, s)
+    for (const s of javaFiles) {
+      for (const c of s.calls) {
+        const full = s.bindings.has(c.alias) ? s.bindings.get(c.alias).full : (s.pkg ? s.pkg + '.' : '') + c.alias
+        const t = classes.get(full)
+        if (!t || t === s) continue
+        const member = t.members.get(c.member + '/' + c.args.length)
+        if (!member) continue
+        stats.calls++
+        const shown = c.member === '<init>' ? 'new ' + c.alias : c.alias + '.' + c.member
+        const m = PerchPairs.judge(shown, member.params, c.args.map(a => a.raw), 'in ' + t.path + ', line ' + (member.line + 1), PerchModel)
+        if (m) notes.push({...m, path: s.path, line: c.line + 1, severity: m.falseAlarms && m.falseAlarms.count * 2000 <= m.falseAlarms.of ? 'high' : 'medium', rule: 'ml-argument-order',
+          related: [label(t.path, member.line, shown + ' in ' + t.path)]})
+      }
+    }
+
+    // -- Circular imports (module-level imports only), one note per cycle.
+    const index = new Map(), low = new Map(), onStack = new Set(), stack = [], comps = []
+    let counter = 0
+    const strong = v => {
+      index.set(v, counter); low.set(v, counter); counter++; stack.push(v); onStack.add(v)
+      for (const {to} of edges.get(v) || []) {
+        if (!index.has(to)) { strong(to); low.set(v, Math.min(low.get(v), low.get(to))) }
+        else if (onStack.has(to)) low.set(v, Math.min(low.get(v), index.get(to)))
+      }
+      if (low.get(v) === index.get(v)) {
+        const comp = []
+        let w
+        do { w = stack.pop(); onStack.delete(w); comp.push(w) } while (w !== v)
+        if (comp.length > 1) comps.push(comp)
+      }
+    }
+    if (edges.size < 5000) for (const v of [...edges.keys()].sort()) if (!index.has(v)) strong(v)
+    for (const comp of comps) {
+      const inComp = new Set(comp), first = [...comp].sort()[0]
+      // Walk one cycle through the component, starting at its first file.
+      const path = [first], seen = new Set([first])
+      let cur = first, closed = false
+      for (let step = 0; step < 50; step++) {
+        const next = (edges.get(cur) || []).filter(e => inComp.has(e.to)).sort((a, b) => a.to < b.to ? -1 : 1)
+        const back = next.find(e => e.to === first && path.length > 1)
+        if (back) { closed = true; break }
+        const fresh = next.find(e => !seen.has(e.to))
+        if (!fresh) break
+        path.push(fresh.to); seen.add(fresh.to); cur = fresh.to
+      }
+      if (!closed) continue
+      const show = p => {
+        const segs = p.split('/')
+        for (let k = segs.length - 1; k >= 0; k--) {
+          const tail = segs.slice(k).join('/')
+          if (/^(?:__init__\.py|index\.\w+)$/.test(tail)) continue
+          if (path.filter(q => q === p || q.endsWith('/' + tail) || q === tail).length === 1) return tail
+        }
+        return p
+      }
+      const firstEdge = (edges.get(first) || []).find(e => e.to === path[1])
+      const backEdge = (edges.get(path[path.length - 1]) || []).find(e => e.to === first)
+      note(first, firstEdge.line, 'Cleanup', 'low', 'possible', 'Circular import',
+        'These files import each other at load time: ' + [...path, first].map(show).join(' → ') + '.' + (comp.length > path.length ? ' ' + comp.length + ' files are tangled in total.' : ''),
+        'Whichever file loads first sees the other half-initialised, so a name it needs may not exist yet. The result can depend on import order.',
+        'Move the shared code into a module both can import, or import inside the function that needs it.', 'import-cycle',
+        path.slice(1).map((p, k) => label(p, ((edges.get(p) || []).find(e => e.to === (path[k + 2] || first)) || {line: 0}).line, 'imports ' + show(path[k + 2] || first))).concat(backEdge ? [] : []))
+    }
+    return options.trace ? {notes, stats, trace} : {notes, stats}
+  }
+
+  return {summarize, link, langOf}
+})()

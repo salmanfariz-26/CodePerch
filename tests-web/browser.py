@@ -18,7 +18,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda ex: errors.append(str(ex)))
     page.goto(url)
     page.wait_for_selector(".note")
-    assert page.locator(".note").count()==6
+    assert page.locator(".note").count()==7
     assert "shippingLabel(city, country)" in page.inner_text(".patch")
     if len(sys.argv)>2:
         page.screenshot(path=sys.argv[2],full_page=True)
@@ -26,7 +26,10 @@ with sync_playwright() as p:
     assert page.locator(".note").count()==1
     page.click("#issues")
     page.select_option("#filter",label="ML only")
-    assert page.locator(".note").count()==1
+    assert page.locator(".note").count()==2
+    # The cross-file swap shows the definition from the other file.
+    page.locator(".note", has_text="cartView.tsx · 7").click()
+    assert page.locator(".linked-cap").inner_text().startswith("applyDiscount in src/cart.ts") and "Line 24" in page.locator(".linked-cap").inner_text()
     page.click("button[title=Dismiss]")
     page.click("#restore")
     page.click("#paste")
@@ -47,10 +50,10 @@ with sync_playwright() as p:
     page.goto(url)
     page.wait_for_selector(".note")
     page.click("button[title=Dismiss]")
-    assert page.locator(".note").count()==5
+    assert page.locator(".note").count()==6
     page.reload()
     page.wait_for_selector(".note")
-    assert page.locator(".note").count()==5
+    assert page.locator(".note").count()==6
     page.evaluate("localStorage.clear()")
     page.set_viewport_size({"width":375,"height":812})
     assert page.evaluate("document.body.scrollWidth<=innerWidth")

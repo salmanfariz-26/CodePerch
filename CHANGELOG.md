@@ -1,5 +1,36 @@
 # Changelog
 
+## 3.5
+
+Cross-file understanding for Python, JavaScript, TypeScript and Java, in a new module (`docs/project.js`) shared by the web worker, the Mac app and Node. A project review now links every file's imports to the files they name, then checks what crosses that boundary.
+
+### Across files
+
+- **Imported names that don't exist** (Python and JS/TS), with the closest real name: `from .shapes import aera` gives "Did you mean area?". A missing default export is called out separately. Modules that build their names at run time (`__getattr__`, `globals()`, `__all__.append`, star imports that can't be followed, computed `module.exports[...]`) are skipped.
+- **Calls into another file** (Python): too many arguments, missing arguments and unknown keyword arguments, checked against the real definition, including class constructors (from `__init__`), `import pkg.mod as m; m.f(...)` and `from pkg import mod; mod.f(...)`. Decorated functions, `*args` calls and names rebound in the calling file are skipped.
+- **Swapped arguments across files** (Python, JS/TS, Java constructors and static methods): the trained model now scores calls to functions defined in other files.
+- **Circular imports**: files that import each other when they load, one note per cycle naming every file in it. Imports inside functions and type-only imports don't count.
+- Every cross-file finding points to the other file. In the web app its code appears under the call ("applyDiscount in src/cart.ts, line 24"); copied notes include the location. The status line counts imports linked.
+
+### Measured
+
+- Python import resolution agrees with Python's own file rules on 12,611 of 12,655 in-project imports (99.65%) across ten installed packages (pip, pytest, pluggy, pygments, joblib, narwhals, packaging, scikit-learn, SciPy, NumPy; 1.56 million lines).
+- Recall on bugs injected into those real projects: misspelled imported names 382 of 392 (97.4%) in Python and 151 of 155 (97.4%) in JS; an extra argument added to a call into another file 347 of 361 (96.1%).
+- On the unchanged real code, no Python import or argument-count finding remains; three JS findings remain and all three are real (undici's mock files import `kOriginalDispatch`, which its symbols file never exports). 12 circular imports were reported and are documented as design notes, not errors.
+- The link pass takes 0.1 to 95 ms per project (scikit-learn, 675 files, 392,000 lines). Re-review after one edit: under 30 ms on projects up to 400 files, up to 262 ms on the three largest.
+
+### Fixes
+
+- Python imports continued with a backslash are read in full.
+- Arguments that hold a lambda with several parameters, a generator with a tuple target, a multi-line string or a trailing comment are counted correctly.
+- Calls inside `pytest.raises(TypeError)` or `assertRaises(TypeError)` blocks are not reported, and reflected operators (`__rmul__` and friends) no longer trigger the argument-order model.
+- Every file in a project is read before the finding list is cut to 300, so cross-file checks see the whole project.
+
+### Apps
+
+- Web: linked code excerpt, "imports linked" in the status line, a "How it works" paragraph, and the demo now includes a swap across two files.
+- Mac: cross-file findings come through the same folder scan. Version 3.5.0.
+
 ## 3.4
 
 Logic and complexity detection for Python, JavaScript, TypeScript and Java, in a new module (`docs/structure.js`) shared by the web worker, the Mac app and Node. Two new finding kinds, **Logic** and **Complexity**.

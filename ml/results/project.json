@@ -1,0 +1,278 @@
+{
+ "projects": {
+  "pip": {
+   "files": 404,
+   "lines": 134554,
+   "links": {
+    "files": 404,
+    "imports": 3800,
+    "resolved": 1814,
+    "calls": 2476
+   },
+   "full_review_ms": 1378.0,
+   "link_pass_ms": 9.4,
+   "re_review_after_one_edit_ms": 23.9,
+   "files_reanalysed": 1,
+   "findings": {},
+   "per_kloc": 0.0
+  },
+  "_pytest": {
+   "files": 79,
+   "lines": 39809,
+   "links": {
+    "files": 78,
+    "imports": 1713,
+    "resolved": 733,
+    "calls": 390
+   },
+   "full_review_ms": 485.6,
+   "link_pass_ms": 2.1,
+   "re_review_after_one_edit_ms": 8.0,
+   "files_reanalysed": 1,
+   "findings": {
+    "import-cycle": 1
+   },
+   "per_kloc": 0.025
+  },
+  "pluggy": {
+   "files": 13,
+   "lines": 2107,
+   "links": {
+    "files": 13,
+    "imports": 145,
+    "resolved": 65,
+    "calls": 9
+   },
+   "full_review_ms": 17.4,
+   "link_pass_ms": 0.1,
+   "re_review_after_one_edit_ms": 0.7,
+   "files_reanalysed": 1,
+   "findings": {
+    "import-cycle": 1
+   },
+   "per_kloc": 0.475
+  },
+  "pygments": {
+   "files": 343,
+   "lines": 128789,
+   "links": {
+    "files": 343,
+    "imports": 1042,
+    "resolved": 846,
+    "calls": 5795
+   },
+   "full_review_ms": 732.3,
+   "link_pass_ms": 6.0,
+   "re_review_after_one_edit_ms": 23.8,
+   "files_reanalysed": 1,
+   "findings": {},
+   "per_kloc": 0.0
+  },
+  "joblib": {
+   "files": 70,
+   "lines": 24371,
+   "links": {
+    "files": 70,
+    "imports": 660,
+    "resolved": 181,
+    "calls": 776
+   },
+   "full_review_ms": 263.8,
+   "link_pass_ms": 3.3,
+   "re_review_after_one_edit_ms": 6.7,
+   "files_reanalysed": 1,
+   "findings": {
+    "import-cycle": 2
+   },
+   "per_kloc": 0.082
+  },
+  "narwhals": {
+   "files": 170,
+   "lines": 57081,
+   "links": {
+    "files": 170,
+    "imports": 2242,
+    "resolved": 1244,
+    "calls": 1647
+   },
+   "full_review_ms": 613.6,
+   "link_pass_ms": 9.3,
+   "re_review_after_one_edit_ms": 16.7,
+   "files_reanalysed": 1,
+   "findings": {
+    "import-cycle": 3
+   },
+   "per_kloc": 0.053
+  },
+  "packaging": {
+   "files": 22,
+   "lines": 13680,
+   "links": {
+    "files": 22,
+    "imports": 201,
+    "resolved": 45,
+    "calls": 150
+   },
+   "full_review_ms": 168.9,
+   "link_pass_ms": 0.6,
+   "re_review_after_one_edit_ms": 2.9,
+   "files_reanalysed": 1,
+   "findings": {
+    "import-cycle": 1
+   },
+   "per_kloc": 0.073
+  },
+  "sklearn": {
+   "files": 675,
+   "lines": 392350,
+   "links": {
+    "files": 675,
+    "imports": 6438,
+    "resolved": 3659,
+    "calls": 11909
+   },
+   "full_review_ms": 5376.7,
+   "link_pass_ms": 94.5,
+   "re_review_after_one_edit_ms": 261.8,
+   "files_reanalysed": 1,
+   "findings": {},
+   "per_kloc": 0.0
+  },
+  "scipy": {
+   "files": 984,
+   "lines": 531394,
+   "links": {
+    "files": 983,
+    "imports": 5923,
+    "resolved": 2848,
+    "calls": 13815
+   },
+   "full_review_ms": 14005.2,
+   "link_pass_ms": 65.1,
+   "re_review_after_one_edit_ms": 140.5,
+   "files_reanalysed": 1,
+   "findings": {},
+   "per_kloc": 0.0
+  },
+  "numpy": {
+   "files": 406,
+   "lines": 233035,
+   "links": {
+    "files": 405,
+    "imports": 2360,
+    "resolved": 1157,
+    "calls": 5631
+   },
+   "full_review_ms": 6737.5,
+   "link_pass_ms": 65.1,
+   "re_review_after_one_edit_ms": 56.3,
+   "files_reanalysed": 1,
+   "findings": {},
+   "per_kloc": 0.0
+  },
+  "npm": {
+   "files": 135,
+   "lines": 17234,
+   "links": {
+    "files": 135,
+    "imports": 228,
+    "resolved": 227,
+    "calls": 77
+   },
+   "full_review_ms": 242.3,
+   "link_pass_ms": 0.4,
+   "re_review_after_one_edit_ms": 3.3,
+   "files_reanalysed": 1,
+   "findings": {},
+   "per_kloc": 0.0
+  },
+  "npm bundled packages": {
+   "files": 801,
+   "lines": 124338,
+   "links": {
+    "files": 801,
+    "imports": 1333,
+    "resolved": 1302,
+    "calls": 892
+   },
+   "full_review_ms": 1088.7,
+   "link_pass_ms": 3.6,
+   "re_review_after_one_edit_ms": 25.0,
+   "files_reanalysed": 1,
+   "findings": {
+    "import-missing": 3
+   },
+   "per_kloc": 0.024
+  },
+  "zod": {
+   "files": 241,
+   "lines": 53347,
+   "links": {
+    "files": 241,
+    "imports": 364,
+    "resolved": 364,
+    "calls": 452
+   },
+   "full_review_ms": 614.6,
+   "link_pass_ms": 3.3,
+   "re_review_after_one_edit_ms": 11.5,
+   "files_reanalysed": 1,
+   "findings": {},
+   "per_kloc": 0.0
+  },
+  "mongodb": {
+   "files": 131,
+   "lines": 40372,
+   "links": {
+    "files": 131,
+    "imports": 1182,
+    "resolved": 1181,
+    "calls": 1169
+   },
+   "full_review_ms": 292.8,
+   "link_pass_ms": 4.2,
+   "re_review_after_one_edit_ms": 10.6,
+   "files_reanalysed": 1,
+   "findings": {
+    "import-cycle": 4
+   },
+   "per_kloc": 0.099
+  }
+ },
+ "python_import_resolution": {
+  "outside project, engine agrees": 11928,
+  "in project, same file": 12611,
+  "in project, engine did not resolve": 37,
+  "outside project, engine resolved anyway": 1,
+  "in project, statement not read": 7,
+  "agreement_in_project": 0.9965
+ },
+ "findings_on_real_code": {
+  "js import-cycle": {
+   "not checked": 4
+  },
+  "js import-missing": {
+   "real": 3
+  },
+  "py import-cycle": {
+   "not checked": 8
+  }
+ },
+ "recall_on_injected_bugs": {
+  "js misspelled import": {
+   "found": 151,
+   "of": 155,
+   "recall": 0.974
+  },
+  "py extra argument": {
+   "found": 347,
+   "of": 361,
+   "recall": 0.961
+  },
+  "py misspelled import": {
+   "found": 382,
+   "of": 392,
+   "recall": 0.974
+  }
+ }
+}
