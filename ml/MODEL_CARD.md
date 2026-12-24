@@ -72,6 +72,39 @@ At v0.2's own operating point (about 0.03% false alarms), the new model catches 
 
 **Earlier synthetic set.** On the 30 hand-written v0.2 regression pairs (`ml/evaluate.mjs`), the new model catches 19 of 30 swaps with 0 false alarms; v0.2 caught 24 of 30. Most misses score 0.995 to 0.996, just below the threshold, on pairs whose two parameter names share many letters (`latitude`/`longitude`).
 
+## 3.8 investigation (model unchanged)
+
+The request for 3.8 was to raise recall on the 120 real swaps without more false alarms, and to keep this model unless a new one is genuinely better. None was, so `docs/model.js` is the 3.3 model above. Everything here comes from `ml/pipeline/train_v38.py` (results in `ml/results/metrics_v38.json` and `metrics_v38_clean.json`): grouped 5-fold cross-validation over projects, the same folds as above, three seeds, and one threshold per model on the pooled held-out correct calls, so every model runs at the same measured false-alarm rate.
+
+**Candidates.**
+
+- **D**: this model, retrained per fold.
+- **AFF**: learned token affinities. Every (parameter token, argument token) pair and every (callee token, position, argument token) is a hashed feature (16,384 slots). Written pairs count +1 and crossed pairs -1, so a call and its swap get opposite scores. Arguments also get a shape token: literal, call, constant and so on (`ml/pipeline/affinity.py`).
+- **F / G**: D's features plus the AFF score, as an MLP / logistic regression. For training rows the AFF score comes from an inner split, so it is never fitted on its own row.
+- **T**: D's features plus three declared-type features: both parameter types known; they differ; how much better the argument types fit crossed than written. Types come from Java signatures, Python annotations, literals and the nearest declaration of a plain name (`ml/pipeline/types_ctx.py`).
+- **TF**: T, trained without synthetic swaps between parameters of different declared types (in typed code those mostly don't compile).
+
+**Real bugs caught, of 120, at matched held-out false-alarm rates (mean of 3 seeds).**
+
+| False-alarm rate | D (3.3) | AFF | F | G | T | TF |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.03% | 23.7 | 12.0 | 25.3 | 17.0 | 14.3 | 18.7 |
+| 0.1% | 46.3 | 14.0 | 47.7 | 45.0 | 43.7 | 47.3 |
+| 0.2% | 62.0 | 18.0 | 60.7 | 56.0 | 61.3 | 62.3 |
+| 0.5% | 72.0 | 26.0 | 72.0 | 72.0 | 72.7 | 72.7 |
+
+At 0.1%, against D on the same bugs (seed 33): F catches 3 that D misses and misses 4 that D catches; TF 6 and 5. One seed of D alone ranges from 46 to 47, and over the three seeds the spread is a few bugs, so none of these differences is a gain.
+
+**Why types didn't help.** Among correct calls, 43% of argument pairs go to parameters of different declared types; among the 120 real swaps only 6 do. That is a strong signal, but D's false alarms at 0.1% were already mostly same-typed pairs: 11 of its 68 had different types. TF removes those 11, and at the same false-alarm rate the threshold then admits 11 same-typed pairs instead. Net: one bug.
+
+**Why affinities didn't help.** Alone they catch 14 bugs at 0.1%. Token pairs learned on some projects rarely recur in others; the spelling features carry what does transfer.
+
+**Whole calls.** A correct call counts as a false alarm if any of its pairs is flagged. A buggy call counts as caught if any pair is flagged, and as located if its highest pair is the swapped one. At a 0.1% false-alarm rate over 42,995 correct calls, D catches and locates 33 of 120 buggy calls and flags 8 of 120 fixed calls (seed 33). Every caught call was located.
+
+**Label noise.** 142 calls labelled correct (38 of them in training) are identical to one of the real buggy calls: the same mistake left elsewhere in the project. With them left out of training and of the false-alarm count (`--clean`), D catches 56.0 of 120 on average at 0.1% (53 in seed 33 [35.6%, 53.1%]). TF catches 56.0 and F 54.3, so cleaning changes the measurement, not the ranking. Training D on the cleaned rows rather than the old ones, judged on the cleaned labels, gave 53, 58 and 57 against 53, 56 and 49 over three seeds: not consistent enough to retrain the shipped model on.
+
+**Not tried.** JavaScript and TypeScript training data. Licensed code is at hand, but there are no real JS or TS swap bugs to measure against, and synthetic-swap recall is exactly the number this card warns against using alone.
+
 ## Limitations
 
 - **It reads names.** A swap between `a` and `b`, or between `x` and `y`, has almost no evidence, so one-letter and generic names are rarely flagged. A call that looks reversed may be correct (an API with an unusual order, intentional transposition).

@@ -261,6 +261,10 @@ Both reject the same 10 files (9 on the same line). The 4 more acorn rejects are
 
 **Speed.** The same fixed input as the 3.7 review fixes (74 files, 25,560 lines), full warm review, median of 7 runs alternating the versions: v3.7 428 ms; v3.7 with the review fixes 460 to 470 ms; v3.7.1 461 ms. Parsing once saved about 20 ms; folding the boundary checks into an existing walk instead of a separate one saved about 20 ms more. Cold review: v3.7 632 ms, v3.7.1 655 ms.
 
+## 3.8: swapped-argument model investigation
+
+Summary only; the full tables are in ml/MODEL_CARD.md, "3.8 investigation". Grouped 5-fold cross-validation over projects, 3 seeds, one threshold per model on pooled held-out correct calls. Real bugs caught of 120 at a matched 0.1% false-alarm rate (mean): shipped architecture 46.3, with learned token affinities 47.7, with declared types and type-aware synthetic swaps 47.3, affinities alone 14.0. Whole calls at 0.1% of 42,995 correct calls: 33 of 120 buggy calls caught and located, 8 of 120 fixed calls flagged. Leaving out 142 correct-labelled calls that are identical to a real buggy call raises the shipped architecture to 56.0 of 120. The model is unchanged. `ml/.venv/bin/python ml/pipeline/train_v38.py --seeds 3 [--clean]` reproduces it in about 2.5 minutes per run.
+
 Download size of the review code: v0.2 10.7 KB; 3.3 engine 50.8 KB + pairs 11.2 KB + model 3.6 KB; 3.4 adds structure.js, 31.4 KB; 3.5 adds project.js, 43.6 KB (66.5 KB in 3.5.1 with the scope reader, binder and JS shadow ranges). The JavaScript parser (acorn 8.19.2, 248.5 KB unminified) is loaded only when a `.js`, `.mjs` or `.cjs` file is reviewed. 3.7 adds semantic.js, 35.5 KB, and @babel/parser 7.29.8, 513.4 KB unminified, loaded only when a JavaScript or TypeScript file is reviewed.
 
 **What changed and why it is still fast.** 3.3 runs many more checks, which is why a full review costs 3.5 times as much. In the app that full cost is paid once: the worker stays alive and keeps a per-file cache keyed by a content hash, so while you edit, only the changed file is analysed again. The Mac app keeps one JavaScriptCore context for the same reason.

@@ -12,6 +12,12 @@ Splits are by project (a stable hash of the project name), so no project
 appears in two splits. Files with identical content are kept once, and
 identical candidates are de-duplicated within and across splits.
 
+Every row carries `call`, an id shared by the pairs of one call, for whole-call
+metrics. Rows that exist only for those metrics have `eval_only: true` and are
+never trained on or counted in pair-level metrics: a pair dropped as a
+duplicate of one seen earlier, and the other pairs of a real buggy or fixed
+call (`realbug-other`, `realfix-other`, label 0).
+
     ml/.venv/bin/python ml/pipeline/build_dataset.py
 """
 from __future__ import annotations
@@ -25,6 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from extract import Call, calls_for, java_defs, python_defs, split_args  # noqa: E402
+from types_ctx import java_arg_type, java_param_types, python_arg_type, python_param_types  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw"
@@ -73,11 +80,15 @@ def unescape_pysstubs(text: str) -> str:
 def main() -> None:
     rows = [json.loads(l) for l in open(RAW / "index.jsonl")]
     external = collections.defaultdict(dict)  # bug file -> (name, arity) -> params
+    external_types = collections.defaultdict(dict)  # bug file -> (name, arity) -> parameter types
     if (RAW / "definitions.jsonl").exists():
         for d in map(json.loads, open(RAW / "definitions.jsonl")):
-            defs, _ = java_defs((RAW / "files" / d["file"]).read_text(encoding="utf-8"))
+            dtext = (RAW / "files" / d["file"]).read_text(encoding="utf-8")
+            defs, _ = java_defs(dtext)
             for (name, arity), params in defs.items():
                 external[d["bug_file"]].setdefault((name, arity), params)
+            for key, types in java_param_types(dtext).items():
+                external_types[d["bug_file"]].setdefault(key, types)
     seen_content, seen_cand = {}, set()
     out, stats = [], collections.Counter()
     for r in sorted(rows, key=lambda r: (r["role"] != "bug", r["project"], r["path"])):
@@ -90,16 +101,31 @@ def main() -> None:
         seen_content.setdefault(digest, split)
         calls = calls_for(r["lang"], text)
         skip_lines = set()
+        if r["lang"] == "java":
+            jtypes = {**external_types[r["file"]], **java_param_types(text)}
+            ptypes_of = lambda call: jtypes.get((call.callee, len(call.params)))  # noqa: E731
+            arg_type = lambda call, e: java_arg_type(text, call.line, e)  # noqa: E731
+        else:
+            pytypes = python_param_types(text)
+            ptypes_of = lambda call: pytypes.get(call.callee) or pytypes.get("self." + call.callee)  # noqa: E731
+            arg_type = lambda call, e: python_arg_type(text, call.line, e)  # noqa: E731
 
-        def emit(origin, label, call, i, j, args):
+        def emit(origin, label, call, i, j, args, tag=""):
+            row = {"split": split, "project": r["project"], "lang": r["lang"], "origin": origin,
+                   "label": label, "callee": call.callee, "p": call.params[i], "q": call.params[j],
+                   "x": args[i], "y": args[j], "arity": len(call.params), "i": i, "j": j,
+                   "call": f"{r['file']}:{call.line}:{call.callee}:{tag or origin}"}
+            pt = ptypes_of(call)
+            pt = pt if pt and len(pt) >= len(call.params) else None
+            row["types"] = [pt[i] if pt else "", pt[j] if pt else "", arg_type(call, args[i]), arg_type(call, args[j])]
             key = (call.callee, call.params[i], call.params[j], norm(args[i]), norm(args[j]), label)
-            if key in seen_cand:
-                stats["duplicate candidates dropped"] += 1
+            if origin.endswith("-other") or key in seen_cand:
+                if not origin.endswith("-other"):
+                    stats["duplicate candidates dropped"] += 1
+                out.append({**row, "eval_only": True})
                 return
             seen_cand.add(key)
-            out.append({"split": split, "project": r["project"], "lang": r["lang"], "origin": origin,
-                        "label": label, "callee": call.callee, "p": call.params[i], "q": call.params[j],
-                        "x": args[i], "y": args[j], "arity": len(call.params), "i": i, "j": j})
+            out.append(row)
             stats[f"{split} {origin}"] += 1
 
         if r["role"] == "bug":
@@ -128,6 +154,10 @@ def main() -> None:
                 c, (i, j), fixed = match
                 emit("realbug", 1, c, i, j, list(c.args))
                 emit("realfix", 0, c, i, j, fixed)
+                for a, b in [(a, b) for a in range(len(c.args)) for b in range(a + 1, len(c.args))][:MAX_PAIRS_PER_CALL]:
+                    if (a, b) != (i, j) and norm(c.args[a]) != norm(c.args[b]):
+                        emit("realbug-other", 0, c, a, b, list(c.args), "realbug")
+                        emit("realfix-other", 0, c, a, b, list(fixed), "realfix")
                 skip_lines.add(c.line)
                 stats[f"{r['lang']} bugs resolved"] += 1
         for c in calls:
@@ -140,7 +170,7 @@ def main() -> None:
                 emit("corpus", 0, c, i, j, list(c.args))
                 swapped = list(c.args)
                 swapped[i], swapped[j] = swapped[j], swapped[i]
-                emit("synthetic", 1, c, i, j, swapped)
+                emit("synthetic", 1, c, i, j, swapped, f"synthetic{i}-{j}")
     with open(OUT, "w") as f:
         for row in out:
             f.write(json.dumps(row) + "\n")

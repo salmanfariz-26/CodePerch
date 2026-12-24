@@ -1,6 +1,11 @@
 # Changelog
 
-## 3.7.1
+## 3.8 (model investigation; the shipped model is unchanged)
+
+- Tried to raise the swapped-argument model's recall on 120 real swaps at the same false-alarm rate: learned token affinities with argument-shape tokens, declared-type features, and training without swaps that wouldn't compile. None beat the 3.3 model in grouped cross-validation at matched false-alarm rates (3 seeds), so it stays. Details and numbers are in ml/MODEL_CARD.md, "3.8 investigation".
+- The dataset build now records a call id and declared types per row, and adds evaluation-only rows for whole-call metrics. The training rows are unchanged.
+- Found 142 calls labelled correct that are identical to a real buggy call. Leaving those out of training and of the false-alarm count, the 3.3 architecture catches about 56 of 120 real swaps at a matched 0.1% false-alarm rate, against about 46 with them counted as correct (mean of 3 seeds).
+
 
 - **One parser for JavaScript.** Plain JavaScript was parsed twice, by acorn for the syntax check and by @babel/parser for the semantic checks. On 11,700 real files (1.68M lines) and 2,000 injected syntax errors, Babel found every error acorn found and reported no file acorn accepted, once a module-only complaint (`with` in an old test file) falls back to script mode. Babel now does both jobs from one parse. The browser loads acorn only if Babel fails to load, and the Mac app no longer bundles it (249 KB). Four old test files that `return` at the top level are accepted now, as Node accepts them in CommonJS.
 - **TypeScript path aliases.** Imports such as `@/lib/auth` resolve through `compilerOptions.paths` and `baseUrl` in the nearest `tsconfig.json` or `jsconfig.json`, so cross-file checks (missing exports, argument counts, Promises) follow them. Opening a folder now picks up those two files, in the browser and the Mac app. They are never reviewed as code. An `extends` chain isn't followed.
