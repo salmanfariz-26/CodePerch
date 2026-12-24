@@ -157,7 +157,7 @@ Simulated users on real findings (`node ml/pipeline/eval_feedback.mjs`, results 
 | engine order (baseline) | 0.813 | 0.806 | 0.801 | 0.805 ± 0.008 | 0.669 |
 | vote ratio per rule | 0.813 | 0.853 | 0.867 | 0.858 ± 0.006 | 0.721 |
 | Beta posterior per rule | 0.813 | 0.852 | 0.866 | 0.858 ± 0.006 | 0.720 |
-| Beta posterior, rule + kind (shipped) | 0.813 | 0.849 | 0.868 | 0.861 ± 0.006 | 0.723 |
+| Beta posterior, rule + kind (shipped) | 0.813 | 0.850 | 0.869 | 0.861 ± 0.006 | 0.724 |
 | Thompson sampling, rule + kind | 0.812 | 0.841 | 0.863 | 0.854 ± 0.006 | 0.717 |
 | online logistic regression | 0.813 | 0.854 | 0.863 | 0.856 ± 0.006 | 0.719 |
 
@@ -165,13 +165,13 @@ Paired differences (shipped minus other, same users, reviews 2 to 15):
 
 | Compared with | Mean | 95% interval | Users better / worse |
 | --- | --- | --- | --- |
-| engine order (baseline) | +0.0557 | ±0.0055 | 274 / 26 |
-| vote ratio per rule | +0.0030 | ±0.0022 | 164 / 134 |
-| Beta posterior per rule | +0.0032 | ±0.0022 | 169 / 128 |
-| Thompson sampling, rule + kind | +0.0071 | ±0.0027 | 198 / 102 |
-| online logistic regression | +0.0049 | ±0.0026 | 186 / 112 |
+| engine order (baseline) | +0.0563 | ±0.0056 | 272 / 28 |
+| vote ratio per rule | +0.0036 | ±0.0023 | 165 / 133 |
+| Beta posterior per rule | +0.0038 | ±0.0023 | 170 / 127 |
+| Thompson sampling, rule + kind | +0.0077 | ±0.0027 | 199 / 101 |
+| online logistic regression | +0.0055 | ±0.0026 | 183 / 115 |
 
-No method pushed a pinned finding (confirmed or high severity) out of the top 8: 0 of 9,221 cases. Ranking 400 findings with 300 stored votes: 0.034 ms p50, 0.080 ms p95; the stored state for 300 votes is 18 KB; `feedback.js` is 6.9 KB.
+No method pushed a pinned finding (confirmed or high severity) out of the top 8: 0 of 9,221 cases. Weights are recomputed from the stored votes, so undo is exact. At the 3,000-vote cap: ranking 400 findings 0.58 ms p50 (1.25 ms p95), explanations 0.57 ms, recording a vote 0.39 ms; the stored state is 238 KB. With 300 votes: 0.05 ms and 24 KB. `feedback.js` is 8.4 KB.
 
 ## Speed and size
 

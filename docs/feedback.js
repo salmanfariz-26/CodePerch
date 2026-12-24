@@ -1,87 +1,91 @@
 // Local feedback learning. Everything stays on the device: the state holds
-// rule names, counts, timestamps and fingerprint hashes, never source code,
-// file contents or paths.
+// rule and kind names, verdicts, timestamps and fingerprint hashes, never
+// source code, file contents or paths.
 //
 // Model: for each rule, a Beta distribution over "this rule's findings are
 // useful to me", starting from the same neutral prior for every rule, so with
-// no feedback every score ties and the engine's order is kept exactly. A rule with little
-// feedback borrows from its kind (Cleanup, Performance...), so one "not
-// correct" on a cleanup rule says a little about other cleanup rules.
-// Ranking uses the posterior mean. Chosen over raw ratios, Thompson sampling
-// and online logistic regression by ml/pipeline/eval_feedback.mjs.
+// no feedback every score ties and the engine's order is kept exactly. Votes
+// on other rules of the same kind (Cleanup, Performance...) count at half
+// weight. Each vote fades from its own timestamp (half-life 120 days). Ranking
+// uses the posterior mean. Chosen over raw ratios, Thompson sampling and online
+// logistic regression by ml/pipeline/eval_feedback.mjs.
+//
+// The stored votes are the only source of truth: rule and kind weights are
+// recomputed from them, so changing or undoing a vote removes exactly what it
+// contributed, however long ago it was given.
 //
 // Guarantees: confirmed findings, syntax errors and high-severity findings are
-// pinned (never moved, never hidden, never learned from);
-// old feedback fades (half-life 120 days) so nothing is suppressed for good.
+// pinned (never moved, never hidden, never learned from). Hidden rules belong
+// to one project; projects whose id starts with "session:" are never saved.
 globalThis.PerchFeedback = (() => {
-  const VERSION = 1
+  const VERSION = 2
   const HALF_LIFE_DAYS = 120
   const STRENGTH = 4         // weight of the prior, in votes
   const KIND_WEIGHT = 0.5    // how much a kind's votes count for its other rules
   const DEMOTE_BELOW = 0.3   // posterior mean under which a finding is marked lower priority
+  const MAX_VOTES = 3000
   const VERDICTS = {helpful: 1, incorrect: -1, intentional: -0.5}
+  const SESSION = 'session:'
 
-  const empty = () => ({version: VERSION, rules: {}, kinds: {}, hiddenRules: {}, hiddenFindings: {}, votes: {}, updated: 0})
+  const empty = () => ({version: VERSION, hiddenRules: {}, votes: {}, updated: 0})
   function load(json) {
     try {
       const s = typeof json === 'string' ? JSON.parse(json) : json
-      if (s && s.version === VERSION) return {...empty(), ...s}
+      if (s && s.version === VERSION) return {...empty(), ...s, hiddenRules: {...s.hiddenRules}, votes: {...s.votes}}
+      // 3.6 drafts kept running totals; their votes are kept, counting only for rules that had learned.
+      if (s && s.version === 1 && s.votes) {
+        const votes = {}
+        for (const [id, v] of Object.entries(s.votes)) if (v && v.r && VERDICTS[v.v] !== undefined)
+          votes[id] = {v: v.v, at: v.at, r: v.r, k: null, x: !(s.rules && s.rules[v.r])}
+        return {...empty(), hiddenRules: {...s.hiddenRules}, votes, updated: s.updated || 0}
+      }
     } catch {}
     return empty()
   }
-  const save = state => JSON.stringify(state)
+  // For storage: session-scoped projects stay in memory only.
+  function save(state) {
+    const hiddenRules = {}
+    for (const [p, rules] of Object.entries(state.hiddenRules || {})) if (!p.startsWith(SESSION)) hiddenRules[p] = rules
+    return JSON.stringify({...state, hiddenRules})
+  }
 
   const exempt = n => n.certainty === 'confirmed' || n.kind === 'Error' || n.severity === 'high'
   const ruleOf = n => n.rule || n.title
+  const idOf = n => n.fingerprint || ruleOf(n) + ':' + n.line
   const prior = () => 0.5
-  const decay = (count, at, now) => count * Math.pow(0.5, Math.max(0, now - at) / (HALF_LIFE_DAYS * 864e5))
-  function counts(table, key, now) {
-    const c = table[key]
-    return c ? {up: decay(c.up, c.at, now), down: decay(c.down, c.at, now)} : {up: 0, down: 0}
-  }
+  const fade = (at, now) => Math.pow(0.5, Math.max(0, now - at) / (HALF_LIFE_DAYS * 864e5))
 
+  // Faded up/down weight per rule and per kind, from the votes alone.
+  function weights(state, now) {
+    const rules = new Map(), kinds = new Map()
+    const add = (m, key, d, f) => { if (key == null) return; const c = m.get(key) || {up: 0, down: 0}; if (d > 0) c.up += d * f; else c.down -= d * f; m.set(key, c) }
+    for (const v of Object.values(state.votes)) {
+      if (v.x || VERDICTS[v.v] === undefined) continue
+      const f = fade(v.at, now)
+      add(rules, v.r, VERDICTS[v.v], f); add(kinds, v.k, VERDICTS[v.v], f)
+    }
+    return {rules, kinds}
+  }
+  function scoreWith(w, n) {
+    const r = w.rules.get(ruleOf(n)) || {up: 0, down: 0}, k = w.kinds.get(n.kind) || {up: 0, down: 0}
+    const up = r.up + KIND_WEIGHT * k.up, down = r.down + KIND_WEIGHT * k.down
+    return (prior(n) * STRENGTH + up) / (STRENGTH + up + down)
+  }
   // Posterior mean usefulness of a finding for this user.
-  function score(state, n, now = Date.now()) {
-    const r = counts(state.rules, ruleOf(n), now), k = counts(state.kinds, n.kind, now)
-    const m = prior(n), up = r.up + KIND_WEIGHT * k.up, down = r.down + KIND_WEIGHT * k.down
-    return (m * STRENGTH + up) / (STRENGTH + up + down)
-  }
+  const score = (state, n, now = Date.now()) => scoreWith(weights(load(state), now), n)
 
-  function bump(table, key, delta, now) {
-    const c = counts(table, key, now)
-    if (delta > 0) c.up += delta; else c.down -= delta
-    table[key] = {up: Math.round(c.up * 1000) / 1000, down: Math.round(c.down * 1000) / 1000, at: now}
-  }
-
-  // Record one verdict on one finding. A later verdict on the same finding
-  // replaces the earlier one, so changing your mind does not count twice.
+  // Record one verdict on one finding; null takes it back. A new verdict
+  // replaces the earlier one, so changing your mind never counts twice.
   function record(state, n, verdict, now = Date.now()) {
-    const s = load(state)
-    const id = n.fingerprint || ruleOf(n) + ':' + n.line
-    const before = s.votes[id]
-    if (before && VERDICTS[before.v] !== undefined && !exempt(n)) {
-      unbump(s.rules, ruleOf(n), VERDICTS[before.v], now)
-      unbump(s.kinds, n.kind, VERDICTS[before.v], now)
-    }
-    if (verdict === null) delete s.votes[id]
-    else if (VERDICTS[verdict] !== undefined) {
-      if (!exempt(n)) { bump(s.rules, ruleOf(n), VERDICTS[verdict], now); bump(s.kinds, n.kind, VERDICTS[verdict], now) }
-      s.votes[id] = {v: verdict, at: now, r: ruleOf(n)}
-    }
-    // Keep the vote list bounded.
+    const s = load(state), id = idOf(n)
+    delete s.votes[id]
+    if (verdict !== null && VERDICTS[verdict] !== undefined) s.votes[id] = {v: verdict, at: now, r: ruleOf(n), k: n.kind ?? null, x: exempt(n)}
     const ids = Object.keys(s.votes)
-    if (ids.length > 3000) for (const old of ids.sort((a, b) => s.votes[a].at - s.votes[b].at).slice(0, ids.length - 3000)) delete s.votes[old]
+    if (ids.length > MAX_VOTES) for (const old of ids.sort((a, b) => s.votes[a].at - s.votes[b].at).slice(0, ids.length - MAX_VOTES)) delete s.votes[old]
     s.updated = now
     return s
   }
-  // Takes back an earlier vote of size `delta`.
-  function unbump(table, key, delta, now) {
-    const c = counts(table, key, now)
-    if (delta > 0) c.up = Math.max(0, c.up - delta); else c.down = Math.max(0, c.down + delta)
-    table[key] = {up: Math.round(c.up * 1000) / 1000, down: Math.round(c.down * 1000) / 1000, at: now}
-  }
-
-  function verdictOf(state, n) { const v = state.votes[n.fingerprint || ruleOf(n) + ':' + n.line]; return v ? v.v : null }
+  function verdictOf(state, n) { const v = load(state).votes[idOf(n)]; return v ? v.v : null }
 
   function hideRule(state, project, rule, hidden = true, now = Date.now()) {
     const s = load(state)
@@ -92,36 +96,49 @@ globalThis.PerchFeedback = (() => {
     return s
   }
 
-  // Order findings for this user. Returns {notes, hidden}: notes carry
-  // `personal` {score, moved, demoted, reason} when feedback changed anything.
+  // Order findings for this user: {notes, hidden}. Pinned findings stay in the
+  // slot the engine gave them; the other slots are refilled by posterior mean,
+  // ties keeping the engine's order. Rules hidden in this project are left
+  // out unless pinned.
   function apply(state, notes, project, now = Date.now()) {
-    const s = load(state)
+    const s = load(state), w = weights(s, now)
     const hiddenRules = new Set(s.hiddenRules[project] || [])
     const kept = [], hidden = []
-    for (const n of notes) {
-      if (hiddenRules.has(ruleOf(n)) && !exempt(n)) hidden.push(n)
-      else kept.push(n)
-    }
-    // Pinned findings stay in exactly the slot the engine gave them; the other
-    // slots are refilled by posterior mean, ties keeping the engine's order.
-    const free = kept.map((n, i) => ({n, i, s: exempt(n) ? null : score(s, n, now)})).filter(x => x.s !== null)
-    const ranked = [...free].sort((a, b) => b.s - a.s || a.i - b.i)
+    for (const n of notes) (hiddenRules.has(ruleOf(n)) && !exempt(n) ? hidden : kept).push(n)
+    const ranked = kept.map((n, i) => ({n, i})).filter(x => !exempt(x.n)).map(x => ({...x, s: scoreWith(w, x.n)}))
+      .sort((a, b) => b.s - a.s || a.i - b.i)
     let next = 0
-    const placed = kept.map(n => exempt(n) ? {n, s: null} : ranked[next++])
-    const out = placed.map(({n, s: sc}) => {
-      const p = prior(n)
-      if (sc === null || Math.abs(sc - p) < 0.02) return n
-      const r = counts(s.rules, ruleOf(n), now), own = r.up + r.down > 0.01
-      const demoted = sc < DEMOTE_BELOW, way = sc > p ? 'higher' : 'lower'
-      const why = own
-        ? 'Ranked ' + way + ' because of your feedback on findings from this rule.'
-        : 'Ranked ' + way + ' because of your feedback on other ' + n.kind.toLowerCase() + ' findings.'
-      return {...n, personal: {score: Math.round(sc * 100) / 100, moved: sc > p ? 'up' : 'down', demoted, reason: why}}
-    })
-    return {notes: out, hidden}
+    return {notes: kept.map(n => exempt(n) ? n : ranked[next++].n), hidden}
   }
 
-  function summary(state, now = Date.now()) {
+  // Why each shown finding is where it is. `base` is the engine's order of the
+  // findings being shown, `ranked` the same findings in their final order (both
+  // after filters and hidden rules). Movement is read from positions only: a
+  // finding is "higher" only if it moved up, "lower" only if it moved down.
+  function explain(state, base, ranked, now = Date.now(), keyOf = n => n.key ?? n) {
+    const s = load(state), w = weights(s, now)
+    const from = new Map(base.map((n, i) => [keyOf(n), i]))
+    return ranked.map((n, i) => {
+      const was = from.get(keyOf(n))
+      if (exempt(n) || was === undefined || was === i) return {moved: null, reason: null, demoted: false}
+      const moved = i < was ? 'up' : 'down', sc = scoreWith(w, n)
+      const own = w.rules.get(ruleOf(n)), kind = w.kinds.get(n.kind)
+      const net = c => c ? c.up - c.down : 0
+      // Did this finding's own score move the same way, and from which feedback?
+      const pushed = moved === 'up' ? sc > prior(n) + 1e-9 : sc < prior(n) - 1e-9
+      let reason
+      if (pushed && Math.abs(net(own)) > 1e-9 && Math.sign(net(own)) === (moved === 'up' ? 1 : -1))
+        reason = 'Ranked ' + (moved === 'up' ? 'higher' : 'lower') + ' because of your feedback on findings from this rule.'
+      else if (pushed && kind)
+        reason = 'Ranked ' + (moved === 'up' ? 'higher' : 'lower') + ' because of your feedback on other ' + String(n.kind).toLowerCase() + ' findings.'
+      else reason = moved === 'up'
+        ? 'Moved up because findings above it were ranked lower after your feedback.'
+        : 'Moved down because findings you rated higher now come first.'
+      return {moved, reason, demoted: moved === 'down' && sc < DEMOTE_BELOW}
+    })
+  }
+
+  function summary(state) {
     const s = load(state)
     // What the person did, as whole counts per rule (the ranking itself uses faded weights).
     const by = new Map()
@@ -136,5 +153,5 @@ globalThis.PerchFeedback = (() => {
     return {rules, hiddenRules: s.hiddenRules, votes: Object.keys(s.votes).length}
   }
 
-  return {load, save, empty, record, verdictOf, hideRule, apply, score, prior, summary, exempt, VERSION, HALF_LIFE_DAYS}
+  return {load, save, empty, record, verdictOf, hideRule, apply, explain, score, prior, summary, exempt, VERSION, HALF_LIFE_DAYS, SESSION}
 })()

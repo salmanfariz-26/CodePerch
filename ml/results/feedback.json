@@ -36,11 +36,11 @@
   },
   "Beta posterior, rule + kind (shipped, docs/feedback.js)": {
    "ndcg_first_review": 0.813,
-   "ndcg_review_5": 0.8494,
-   "ndcg_review_15": 0.8684,
-   "ndcg_reviews_2_to_15": 0.8608,
-   "ndcg_reviews_2_to_15_ci95": 0.0062,
-   "top5_usefulness_reviews_2_to_15": 0.7231,
+   "ndcg_review_5": 0.8499,
+   "ndcg_review_15": 0.869,
+   "ndcg_reviews_2_to_15": 0.8614,
+   "ndcg_reviews_2_to_15_ci95": 0.0061,
+   "top5_usefulness_reviews_2_to_15": 0.7238,
    "important_pushed_out_of_top8": "0 of 9221"
   },
   "Thompson sampling, rule + kind": {
@@ -64,34 +64,34 @@
  },
  "paired_ndcg_reviews_2_to_15": {
   "shipped minus engine order (baseline)": {
-   "mean": 0.0557,
-   "ci95": 0.0055,
-   "users_better": 274,
-   "users_worse": 26
+   "mean": 0.0563,
+   "ci95": 0.0056,
+   "users_better": 272,
+   "users_worse": 28
   },
   "shipped minus vote ratio per rule": {
-   "mean": 0.003,
-   "ci95": 0.0022,
-   "users_better": 164,
-   "users_worse": 134
+   "mean": 0.0036,
+   "ci95": 0.0023,
+   "users_better": 165,
+   "users_worse": 133
   },
   "shipped minus Beta posterior per rule": {
-   "mean": 0.0032,
-   "ci95": 0.0022,
-   "users_better": 169,
-   "users_worse": 128
+   "mean": 0.0038,
+   "ci95": 0.0023,
+   "users_better": 170,
+   "users_worse": 127
   },
   "shipped minus Thompson sampling, rule + kind": {
-   "mean": 0.0071,
+   "mean": 0.0077,
    "ci95": 0.0027,
-   "users_better": 198,
-   "users_worse": 102
+   "users_better": 199,
+   "users_worse": 101
   },
   "shipped minus online logistic regression": {
-   "mean": 0.0049,
+   "mean": 0.0055,
    "ci95": 0.0026,
-   "users_better": 186,
-   "users_worse": 112
+   "users_better": 183,
+   "users_worse": 115
   }
  }
 }

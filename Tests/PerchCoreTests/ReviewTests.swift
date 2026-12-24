@@ -38,7 +38,8 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     try t.testAcrossFiles()
     try t.testScopesBindingAndIdentity()
     try t.testFeedback()
-    print("16 local checks passed")
+    try t.testWorkspaceIdentity()
+    print("17 local checks passed")
   }
   func testClassifier() throws {
     let root = try folder()
@@ -91,30 +92,61 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     let defaults = try expectValue(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let fb = Feedback(defaults: defaults)
-    let before = fb.order(found, project: "demo").map(\.finding.id)
+    let project = Feedback.folderID(dir, defaults: defaults)
+    let before = fb.order(found, project: project).map(\.id)
     equal(before, found.map(\.id))
     let pinned = try expectValue(found.first { fb.pinned($0) })
     let free = found.filter { !fb.pinned($0) }
     expect(free.count >= 2)
     fb.record(free[0], .incorrect)
     equal(fb.verdict(free[0]), .incorrect)
-    let after = fb.order(found, project: "demo")
-    equal(after.last?.finding.id, free[0].id)
-    equal(after.firstIndex { $0.finding.id == pinned.id }, found.firstIndex { $0.id == pinned.id })
-    expect(after.last?.reason?.contains("your feedback") == true)
+    let after = fb.order(found, project: project)
+    equal(after.last?.id, free[0].id)
+    equal(after.firstIndex { $0.id == pinned.id }, found.firstIndex { $0.id == pinned.id })
+    // Explanations come from positions: the marked one moved down, the pinned one has none.
+    let why = fb.explain(base: found, ranked: after)
+    expect(why[free[0].id]?.reason?.contains("lower") == true && why[pinned.id] == nil)
     // Hidden per project; pinned rules can't be hidden.
-    fb.hideRule(free[1].rule, project: "demo")
-    fb.hideRule(pinned.rule, project: "demo")
-    let shown = fb.order(found, project: "demo").map(\.finding.id)
+    fb.hideRule(free[1].rule, project: project)
+    fb.hideRule(pinned.rule, project: project)
+    let shown = fb.order(found, project: project).map(\.id)
     expect(!shown.contains(free[1].id) && shown.contains(pinned.id))
-    equal(fb.order(found, project: "other").count, found.count)
-    // Stored as rule names and counts, never code or paths; survives a restart; resets.
+    equal(fb.order(found, project: "folder:other").count, found.count)
+    // Session-scoped projects are never saved; folder projects are.
+    let session = Feedback.sessionID()
+    fb.hideRule(free[0].rule, project: session)
+    equal(fb.hiddenRules(project: session), [free[0].rule])
+    let reopened = Feedback(defaults: defaults)
+    equal(reopened.hiddenRules(project: session), [])
+    expect(reopened.hiddenRules(project: project).contains(free[1].rule))
+    // Stored as rule names and verdicts, never code or paths; survives a restart; resets.
     let saved = defaults.string(forKey: "perch-feedback-v1") ?? ""
-    expect(!saved.contains("a.py") && !saved.contains("sorted") && !saved.contains("eval(xs)"))
-    equal(Feedback(defaults: defaults).verdict(free[0]), .incorrect)
+    expect(!saved.contains("a.py") && !saved.contains("sorted") && !saved.contains("eval(xs)") && !saved.contains(dir.path))
+    equal(reopened.verdict(free[0]), .incorrect)
     fb.reset()
-    equal(fb.order(found, project: "demo").map(\.finding.id), before)
+    equal(fb.order(found, project: project).map(\.id), before)
     expect(fb.isEmpty)
+  }
+  // 3.6: folder ids are private and collision-resistant.
+  func testWorkspaceIdentity() throws {
+    let suite = "perch-ids-\(UUID().uuidString)"
+    let defaults = try expectValue(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let one = try folder().appendingPathComponent("src"), two = try folder().appendingPathComponent("src")
+    for d in [one, two] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+    let a = Feedback.folderID(one, defaults: defaults), b = Feedback.folderID(two, defaults: defaults)
+    expect(a != b && a.hasPrefix("folder:") && !a.contains("src"))
+    equal(Feedback.folderID(one, defaults: defaults), a)
+    // A rename keeps the identity (volume and file identifier, not the path).
+    let renamed = one.deletingLastPathComponent().appendingPathComponent("app")
+    try FileManager.default.moveItem(at: one, to: renamed)
+    equal(Feedback.folderID(renamed, defaults: defaults), a)
+    // Another install (another salt) gives another id for the same folder.
+    let otherSuite = "perch-ids-\(UUID().uuidString)"
+    let other = try expectValue(UserDefaults(suiteName: otherSuite))
+    defer { other.removePersistentDomain(forName: otherSuite) }
+    expect(Feedback.folderID(renamed, defaults: other) != a)
+    expect(Feedback.sessionID() != Feedback.sessionID())
   }
   func expectValue<T>(_ v: T?, line: UInt = #line) throws -> T {
     guard let v else { throw CocoaError(.featureUnsupported) }

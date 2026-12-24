@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import JavaScriptCore
 
@@ -16,9 +17,8 @@ public final class Feedback: @unchecked Sendable {
       }
     }
   }
-  public struct Placed: Sendable {
-    public let finding: Finding
-    /// Why feedback moved it, or nil if it is where the engine put it.
+  /// Why a shown finding is where it is, read from its position before and after ranking.
+  public struct Explanation: Sendable {
     public let reason: String?
     public let lower: Bool
   }
@@ -59,10 +59,13 @@ public final class Feedback: @unchecked Sendable {
       "fingerprint": f.muteKey, "line": f.line, "title": f.title, "index": index,
     ]
   }
+  /// Keeps the full state in memory; what is saved leaves out session-scoped projects.
   private func store(_ value: JSValue?) {
-    guard let api, let value, let text = api.invokeMethod("save", withArguments: [value])?.toString() else { return }
-    state = text
-    defaults.set(text, forKey: key)
+    guard let api, let value, let full = context?.objectForKeyedSubscript("JSON")?.invokeMethod("stringify", withArguments: [value])?.toString(),
+      let saved = api.invokeMethod("save", withArguments: [value])?.toString()
+    else { return }
+    state = full
+    defaults.set(saved, forKey: key)
   }
 
   /// Confirmed, syntax-error and high-severity findings never move or hide.
@@ -91,14 +94,14 @@ public final class Feedback: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     guard let api = load(), let s = api.invokeMethod("load", withArguments: [state]) else { return }
-    store(api.invokeMethod("hideRule", withArguments: [s, Feedback.hash(project), rule, hidden]))
+    store(api.invokeMethod("hideRule", withArguments: [s, project, rule, hidden]))
   }
 
   public func hiddenRules(project: String) -> [String] {
     lock.lock()
     defer { lock.unlock() }
     guard let api = load(), let s = api.invokeMethod("load", withArguments: [state]),
-      let rules = s.forProperty("hiddenRules")?.forProperty(Feedback.hash(project))?.toArray() as? [String]
+      let rules = s.forProperty("hiddenRules")?.forProperty(project)?.toArray() as? [String]
     else { return [] }
     return rules
   }
@@ -118,27 +121,60 @@ public final class Feedback: @unchecked Sendable {
   }
 
   /// The findings in the order this person's feedback gives, without hidden rules.
-  public func order(_ findings: [Finding], project: String) -> [Placed] {
+  public func order(_ findings: [Finding], project: String) -> [Finding] {
     lock.lock()
     defer { lock.unlock() }
     guard let api = load(), let s = api.invokeMethod("load", withArguments: [state]),
       let result = api.invokeMethod(
-        "apply", withArguments: [s, findings.enumerated().map { note($1, $0) }, Feedback.hash(project)]),
+        "apply", withArguments: [s, findings.enumerated().map { note($1, $0) }, project]),
       let rows = result.forProperty("notes")?.toArray() as? [[String: Any]]
-    else { return findings.map { Placed(finding: $0, reason: nil, lower: false) } }
+    else { return findings }
     return rows.compactMap { row in
       guard let i = row["index"] as? Int, findings.indices.contains(i) else { return nil }
-      let personal = row["personal"] as? [String: Any]
-      return Placed(
-        finding: findings[i], reason: personal?["reason"] as? String,
-        lower: personal?["demoted"] as? Bool ?? false)
+      return findings[i]
     }
   }
 
-  /// Project names are stored as hashes (FNV-1a, as in the web app).
-  static func hash(_ text: String) -> String {
-    var h: UInt32 = 0x811c_9dc5
-    for unit in ("project:" + text).utf16 { h = (h ^ UInt32(unit)) &* 0x0100_0193 }
-    return String(h, radix: 36)
+  /// Explanations for `ranked`, compared with `base`, the engine's order of the same shown findings.
+  public func explain(base: [Finding], ranked: [Finding]) -> [String: Explanation] {
+    lock.lock()
+    defer { lock.unlock() }
+    let keyed = { (list: [Finding]) in list.map { f -> [String: Any] in var n = self.note(f); n["key"] = f.id; return n } }
+    guard let api = load(), let s = api.invokeMethod("load", withArguments: [state]),
+      let rows = api.invokeMethod("explain", withArguments: [s, keyed(base), keyed(ranked)])?.toArray() as? [[String: Any]],
+      rows.count == ranked.count
+    else { return [:] }
+    var out = [String: Explanation]()
+    for (f, row) in zip(ranked, rows) where row["reason"] is String {
+      out[f.id] = Explanation(reason: row["reason"] as? String, lower: row["demoted"] as? Bool ?? false)
+    }
+    return out
+  }
+
+  /// A project id that is never saved: for reviews with no lasting identity.
+  public static func sessionID() -> String { "session:" + UUID().uuidString }
+
+  /// A durable, private id for a folder: a salted SHA-256 of its volume UUID and
+  /// file identifier (so it survives renames and moves on the same volume), or of
+  /// its resolved path if those are unavailable. The salt is random per install,
+  /// so the id cannot be traced back to a path. Two folders with the same name
+  /// always get different ids.
+  public static func folderID(_ url: URL, defaults: UserDefaults = .standard) -> String {
+    let saltKey = "perch-workspace-salt"
+    var salt = defaults.string(forKey: saltKey) ?? ""
+    if salt.isEmpty {
+      salt = Data((0..<32).map { _ in UInt8.random(in: 0...255) }).base64EncodedString()
+      defaults.set(salt, forKey: saltKey)
+    }
+    let resolved = url.standardizedFileURL.resolvingSymlinksInPath()
+    let values = try? resolved.resourceValues(forKeys: [.volumeUUIDStringKey, .fileIdentifierKey])
+    let identity: String
+    if let volume = values?.volumeUUIDString, let file = values?.fileIdentifier {
+      identity = "volume:\(volume) file:\(file)"
+    } else {
+      identity = "path:" + resolved.path
+    }
+    let digest = SHA256.hash(data: Data((salt + "|" + identity).utf8))
+    return "folder:" + digest.prefix(16).map { String(format: "%02x", $0) }.joined()
   }
 }

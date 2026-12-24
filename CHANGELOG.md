@@ -10,11 +10,14 @@ Local feedback learning, in the browser and the Mac app.
 - Findings from a rule you marked move up or down for you. A little of it carries to other rules of the same kind. Every moved finding says why, with a link to your feedback.
 - Confirmed findings, syntax errors and high-severity findings are pinned: they stay in the slot the engine gave them, can't be hidden by rule, and their votes don't change any ranking. Feedback fades with a half-life of 120 days, so nothing is pushed down for good.
 - With no feedback the order is exactly the engine's order.
+- Explanations come from positions: a finding says "higher" only if it moved up and "lower" only if it moved down, compared with the engine's order of exactly the findings on screen (after filters and hidden rules). A finding that moved only because others moved says so; one that stayed put says nothing.
+- Votes are the only stored record of feedback; rule and kind weights are recomputed from them, each vote faded from its own date. Changing or undoing a vote removes exactly what it contributed, however long ago it was given.
 - "Your feedback" (web: under •••; Mac: in the help panel and ••• menu) explains the effect, lists your verdicts per rule and the rules hidden in this project, and resets everything in two steps.
 
 ### Privacy
 
-- Feedback is kept only in the browser's local storage or the Mac's preferences, as rule names, counts, timestamps and fingerprint hashes. No code, file names, paths or messages are stored. Project names are kept as hashes. Nothing is sent anywhere, and no account is needed. A test checks the stored state for code and paths.
+- Feedback is kept only in the browser's local storage or the Mac's preferences, as rule and kind names, verdicts, timestamps and fingerprint hashes. No code, file names, paths or messages are stored.
+- Hidden rules belong to a workspace identity, not a folder name, so two folders called `src` never share them. In the browser, a folder opened with Open folder gets a random id kept with its folder handle (matched again with `isSameEntry`); on the Mac, a folder's id is a salted SHA-256 of its volume and file identifier, so it survives renames. Pasted code, selected files and folders read through the file input have no lasting identity: rules hidden there last until the page is closed and are never saved, and the app says so. Nothing is sent anywhere, and no account is needed. A test checks the stored state for code and paths.
 - One file, `docs/feedback.js`, ranks for both apps; the Mac app runs it in JavaScriptCore.
 
 ### How the method was chosen
@@ -30,7 +33,7 @@ Local feedback learning, in the browser and the Mac app.
 | Thompson sampling, rule + kind | 0.854 | 0 |
 | Online logistic regression | 0.856 | 0 |
 
-The shipped method beats the baseline by 0.056 (95% interval ±0.005; 274 of 300 users better, 26 worse) and each alternative by 0.003 to 0.007, small but outside the paired 95% intervals. Thompson sampling explores at random, so a user would see the order change without giving feedback; it also scored lowest of the learners. Ranking 400 findings with 300 votes takes 0.03 ms (p50).
+The shipped method beats the baseline by 0.056 (95% interval ±0.006; 272 of 300 users better, 28 worse) and each alternative by 0.004 to 0.008, small but outside the paired 95% intervals. Thompson sampling explores at random, so a user would see the order change without giving feedback; it also scored lowest of the learners. Ranking 400 findings takes 0.58 ms (p50) at the 3,000-vote cap, because weights are recomputed from the votes.
 
 An earlier version of the comparison drew the simulated tastes from the same certainty and severity prior the learners started from, and let pinned findings jump to the top; together that gave every learner a fake head start (0.947 against 0.821 on the first review, before any feedback). Both were removed.
 

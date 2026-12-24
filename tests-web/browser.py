@@ -98,6 +98,57 @@ with sync_playwright() as p:
     page.click("#forget")
     page.keyboard.press("Escape")
     assert page.locator(".note strong").all_inner_texts()==before
+    # 3.6 review: explanations follow position. Helpful on a lower finding moves others down, never "higher".
+    page.evaluate("localStorage.clear()")
+    page.reload()
+    page.wait_for_selector(".note")
+    page.locator(".note", has_text="Full sort for one item").click()
+    page.click("#detail .verdict.helpful")
+    for i in range(page.locator(".note").count()):
+        page.locator(".note").nth(i).click()
+        title = page.inner_text("#detail h2")
+        note = page.locator("#detail .personal")
+        text = note.inner_text() if note.count() else ""
+        if title != "Full sort for one item":
+            assert "Ranked higher" not in text, (title, text)
+    page.locator(".note", has_text="Full sort for one item").click()
+    assert "Ranked higher" in page.inner_text("#detail .personal")
+    page.evaluate("localStorage.clear()")
+    # 3.6 review: workspaces without a lasting identity don't share hidden rules, and are never saved.
+    def paste(code):
+        page.click("#paste")
+        page.select_option("#language",value="py")
+        page.fill("#code",code)
+        page.click("#run")
+        page.wait_for_selector(".note")
+    snippet = "def report(labels):\n    return sorted(labels)[0]\n"
+    paste(snippet)
+    page.locator(".note", has_text="Full sort for one item").click()
+    page.click("#detail .hide > button")
+    page.click("text=Hide this rule until you close this page")
+    assert page.locator(".note", has_text="Full sort for one item").count()==0
+    paste(snippet)
+    assert page.locator(".note", has_text="Full sort for one item").count()==1
+    assert "session:" not in (page.evaluate("localStorage.getItem('perch-feedback-v1')") or "")
+    # The demo is a lasting workspace: its hidden rule survives a reload.
+    page.click("#more"); page.click("#try")
+    page.wait_for_selector(".note")
+    page.locator(".note", has_text="Full sort for one item").click()
+    page.click("#detail .hide > button")
+    page.click("text=Hide this rule in this project")
+    page.reload()
+    page.wait_for_selector(".note")
+    assert page.locator(".note", has_text="Full sort for one item").count()==0
+    # Two different folders called src get different ids; the same folder gets the same id again.
+    ids = page.evaluate("""async()=>{
+      const root=await navigator.storage.getDirectory()
+      const a=await (await root.getDirectoryHandle('one',{create:true})).getDirectoryHandle('src',{create:true})
+      const b=await (await root.getDirectoryHandle('two',{create:true})).getDirectoryHandle('src',{create:true})
+      const out=[await folderId(a),await folderId(b),await folderId(a)]
+      await root.removeEntry('one',{recursive:true});await root.removeEntry('two',{recursive:true})
+      return out}""")
+    assert ids[0]!=ids[1] and ids[0]==ids[2] and ids[0].startswith("folder:") and "src" not in ids[0], ids
+    page.evaluate("indexedDB.deleteDatabase('perch-workspaces')")
     page.evaluate("localStorage.clear()")
     page.set_viewport_size({"width":375,"height":812})
     assert page.evaluate("document.body.scrollWidth<=innerWidth")
@@ -109,5 +160,5 @@ with sync_playwright() as p:
     assert page.locator(".note").count()==0
     assert not errors, errors
     browser.close()
-    print("Demo, filters, ideas, dismissal, feedback, persistence, paste, syntax errors, narrow screen, file selection and clear passed.")
+    print("Demo, filters, ideas, dismissal, feedback, explanations, workspace identity, persistence, paste, syntax errors, narrow screen, file selection and clear passed.")
 server.shutdown()

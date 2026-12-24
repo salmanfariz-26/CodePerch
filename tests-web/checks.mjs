@@ -293,11 +293,12 @@ check('feedback learning', () => {
   assert.deepEqual(order(s), ['fb', 'fp', 'fc', 'fh', 'fa'])
   // Changing your mind replaces the vote; undoing it restores the order.
   s = F.record(s, a, 'helpful', t0); assert.equal(F.verdictOf(s, a), 'helpful')
-  assert.equal(s.rules[a.rule].down, 0)
+  assert.ok(F.score(s, a, t0) > 0.5)
   s = F.record(s, a, null, t0); assert.deepEqual(order(s), ['fa', 'fp', 'fb', 'fh', 'fc'])
   // Pinned findings record the vote but never learn, move or hide.
   s = F.record(F.empty(), pinned, 'incorrect', t0); s = F.record(s, high, 'incorrect', t0)
-  assert.deepEqual(s.rules, {}); assert.deepEqual(order(s), ['fa', 'fp', 'fb', 'fh', 'fc'])
+  for (const n of list) assert.equal(F.score(s, n, t0), 0.5)
+  assert.deepEqual(order(s), ['fa', 'fp', 'fb', 'fh', 'fc'])
   s = F.hideRule(F.empty(), 'p', pinned.rule); s = F.hideRule(s, 'p', high.rule); s = F.hideRule(s, 'p', c.rule)
   const shown = F.apply(s, list, 'p', t0)
   assert.deepEqual(shown.notes.map(n => n.fingerprint), ['fa', 'fp', 'fb', 'fh']); assert.deepEqual(shown.hidden.map(n => n.fingerprint), ['fc'])
@@ -316,8 +317,71 @@ check('feedback learning', () => {
   // Round trip, and a broken or old store starts fresh.
   assert.deepEqual(F.load(saved), s); assert.deepEqual(F.load('{bad'), F.empty()); assert.deepEqual(F.load({version: 0}), F.empty())
   // Every move comes with a reason.
-  const moved = F.apply(F.record(F.empty(), a, 'incorrect', t0), list, 'p', t0).notes.find(n => n.fingerprint === 'fa')
-  assert.equal(moved.personal.moved, 'down'); assert.match(moved.personal.reason, /your feedback/)
+  const st = F.record(F.empty(), a, 'incorrect', t0), ranked = F.apply(st, list, 'p', t0).notes
+  const moved = F.explain(st, list, ranked, t0)[ranked.indexOf(a)]
+  assert.equal(moved.moved, 'down'); assert.match(moved.reason, /your feedback/)
+})
+
+// ---- 3.6 review fixes: exact undo under decay, movement by position, session-scoped projects
+check('feedback undo, explanations and project scope', () => {
+  const F = PerchFeedback, day = 864e5, t0 = Date.UTC(2027, 0, 1), H = F.HALF_LIFE_DAYS * day
+  const mk = (fp, rule = 'Full sort for one item', kind = 'Performance', extra = {}) => ({rule, kind, certainty: 'likely', severity: 'low', fingerprint: fp, line: 1, ...extra})
+  const A = mk('A'), B = mk('B'), C = mk('C'), other = mk('O', 'Unused import', 'Cleanup')
+  const probes = [A, B, C, other, mk('P', 'Other perf rule'), mk('Q', 'x', 'Logic')]
+  const same = (s1, s2, when) => { for (const n of probes) assert.ok(Math.abs(F.score(s1, n, when) - F.score(s2, n, when)) < 1e-12, n.fingerprint) }
+  // The reported case: A helpful, 120 days, B helpful, undo A == only B.
+  for (const v of ['helpful', 'incorrect', 'intentional']) {
+    let s = F.record(F.empty(), A, v, t0)
+    s = F.record(s, B, v, t0 + H)
+    s = F.record(s, A, null, t0 + H + 3 * day)
+    const control = F.record(F.empty(), B, v, t0 + H)
+    for (const when of [t0 + H + 3 * day, t0 + 5 * H]) same(s, control, when)
+    // repeated undo is a no-op
+    same(F.record(s, A, null, t0 + 2 * H), control, t0 + 2 * H)
+  }
+  // Replacement votes: helpful then (later) incorrect == only incorrect at the later time.
+  let s = F.record(F.empty(), A, 'helpful', t0)
+  s = F.record(s, A, 'incorrect', t0 + 2 * H)
+  same(s, F.record(F.empty(), A, 'incorrect', t0 + 2 * H), t0 + 3 * H)
+  // Long-term decay: a vote fades toward the neutral prior, never flips.
+  s = F.record(F.empty(), A, 'incorrect', t0)
+  const at = k => F.score(s, A, t0 + k * H)
+  assert.ok(at(0) < at(1) && at(1) < at(4) && at(4) < 0.5 && at(40) > 0.4999)
+  // Undo everything returns exactly the empty state's scores, and nothing is left behind.
+  s = F.record(F.record(F.record(F.empty(), A, 'helpful', t0), other, 'incorrect', t0 + day), A, null, t0 + 9 * day)
+  s = F.record(s, other, null, t0 + 10 * day)
+  same(s, F.empty(), t0 + 11 * day)
+
+  // Explanations follow position. One finding helped up, one pushed down: never both "higher".
+  const list = [mk('a', 'r1', 'Cleanup'), mk('b', 'r2', 'Logic'), mk('c', 'r3', 'Bug risk'), {...mk('p', 'pin', 'Error'), certainty: 'confirmed'}]
+  s = F.record(F.empty(), list[2], 'helpful', t0)
+  let ranked = F.apply(s, list, 'x', t0).notes
+  assert.deepEqual(ranked.map(n => n.fingerprint), ['c', 'a', 'b', 'p'])
+  let why = F.explain(s, list, ranked, t0)
+  assert.equal(why[0].moved, 'up'); assert.match(why[0].reason, /higher.*this rule/)
+  assert.equal(why[1].moved, 'down'); assert.match(why[1].reason, /^Moved down because findings you rated higher/); assert.doesNotMatch(why[1].reason, /your feedback on findings from this rule/)
+  assert.equal(why[2].moved, 'down'); assert.equal(why[3].moved, null); assert.equal(why[3].reason, null)
+  // A finding marked down that stays put (already last among the movable ones) claims no movement.
+  s = F.record(F.empty(), list[2], 'incorrect', t0)
+  ranked = F.apply(s, list, 'x', t0).notes
+  assert.deepEqual(ranked.map(n => n.fingerprint), ['a', 'b', 'c', 'p'])
+  assert.ok(F.explain(s, list, ranked, t0).every(e => e.moved === null && e.reason === null))
+  // Filtered views: positions are compared inside the list that is shown.
+  const shown = [list[0], list[2]]
+  s = F.record(F.empty(), list[1], 'helpful', t0)
+  const rankedShown = F.apply(s, shown, 'x', t0).notes
+  assert.ok(F.explain(s, shown, rankedShown, t0).every(e => e.moved === null))
+  // Hidden rules: the remaining findings are compared without the hidden one.
+  s = F.hideRule(F.empty(), 'x', 'r1')
+  const left = F.apply(s, list, 'x', t0).notes
+  assert.ok(F.explain(s, list.filter(n => n.rule !== 'r1'), left, t0).every(e => e.moved === null))
+
+  // Session-scoped projects never reach storage; durable ones do.
+  s = F.hideRule(F.hideRule(F.empty(), 'session:1f0c', 'r1'), 'p-7a1e', 'r2')
+  const saved = F.load(F.save(s))
+  assert.deepEqual(Object.keys(saved.hiddenRules), ['p-7a1e'])
+  assert.deepEqual(F.apply(s, list, 'session:1f0c', t0).hidden.map(n => n.rule), ['r1'])
+  assert.equal(F.apply(s, list, 'session:other', t0).hidden.length, 0)
 })
 
 // ---- across files: imports, calls into other files, cycles (docs/project.js)

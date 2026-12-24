@@ -32,34 +32,42 @@ final class Session: ObservableObject {
   private var reviewEpoch = UUID()
   private var job: Task<Void, Never>?
   private var timer: Timer?
-  var placed: [Feedback.Placed] {
-    _ = learned
+  /// Which project hidden rules belong to: a private folder id, "demo", or a session id that is never saved.
+  var workspace = Feedback.sessionID()
+  /// The engine's order before feedback (dismissed notes removed).
+  var base: [Finding] {
     let fresh = ai.filter { !muted.contains($0.muteKey) }
-    let base =
-      fresh
+    return fresh
       + report.findings.filter { local in
         !muted.contains(local.muteKey)
           && !fresh.contains(where: {
             $0.line == local.line && $0.path == local.path && $0.kind == local.kind
           })
       }
-    return feedback.order(base, project: name)
   }
-  var all: [Finding] { placed.map(\.finding) }
-  func reason(_ n: Finding) -> String? { placed.first { $0.finding.id == n.id }?.reason }
+  var all: [Finding] {
+    _ = learned
+    return feedback.order(base, project: workspace)
+  }
+  /// Explanations for the shown notes, compared with the engine's order of the same notes.
+  var explanations: [String: Feedback.Explanation] {
+    let shown = visible, ids = Set(shown.map(\.id))
+    return feedback.explain(base: base.filter { ids.contains($0.id) }, ranked: shown)
+  }
+  func reason(_ n: Finding) -> String? { explanations[n.id]?.reason }
   func give(_ n: Finding, _ verdict: Feedback.Verdict) {
     feedback.record(n, feedback.verdict(n) == verdict ? nil : verdict)
     learned += 1
   }
   func hideRule(_ n: Finding) {
-    feedback.hideRule(n.rule, project: name)
+    feedback.hideRule(n.rule, project: workspace)
     selected = nil
     learned += 1
   }
   func showHidden() {
     muted = []
     filter = nil
-    for rule in feedback.hiddenRules(project: name) { feedback.hideRule(rule, project: name, hidden: false) }
+    for rule in feedback.hiddenRules(project: workspace) { feedback.hideRule(rule, project: workspace, hidden: false) }
     learned += 1
   }
   func resetFeedback() {
@@ -98,15 +106,18 @@ final class Session: ObservableObject {
       load(
         URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(
           "Demo"))
+      workspace = "demo"
       return
     }
     load(url)
+    workspace = "demo"
   }
   func stop() {
     scanEpoch = UUID()
     scanning = false
     cancelReview()
     folder = nil
+    workspace = Feedback.sessionID()
     report = Report()
     ai = []
     showInfo = false
@@ -125,6 +136,7 @@ final class Session: ObservableObject {
     scanEpoch = UUID()
     scanning = false
     folder = url
+    workspace = Feedback.folderID(url)
     report = Report()
     selected = nil
     filter = nil
