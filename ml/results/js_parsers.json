@@ -1,0 +1,25 @@
+{
+ "about": "acorn vs @babel/parser syntax verdicts on real JavaScript (see the header of ml/pipeline/eval_js_parsers.mjs).",
+ "clean": {
+  "files": 11700,
+  "lines": 1682030,
+  "both_ok": 11686,
+  "both_error": 10,
+  "acorn_only_error": 4,
+  "babel_only_error": 0,
+  "same_line_when_both": 9
+ },
+ "injected": {
+  "cases": 2000,
+  "acorn_found": 2000,
+  "babel_found": 2000,
+  "acorn_within_1": 1739,
+  "babel_within_1": 1722,
+  "babel_missed_acorn_found": 0,
+  "acorn_missed_babel_found": 0
+ },
+ "ms_per_1000_lines": {
+  "acorn": 1.09,
+  "babel": 0.79
+ }
+}

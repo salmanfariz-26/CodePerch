@@ -88,6 +88,18 @@
    "found": 25,
    "same_line": 25,
    "recall_same_line": 1
+  },
+  "past-end": {
+   "by_construction": 39,
+   "found": 39,
+   "same_line": 39,
+   "recall_same_line": 1
+  },
+  "precedence": {
+   "by_construction": 0,
+   "found": 0,
+   "same_line": 0,
+   "recall_same_line": 0
   }
  },
  "syntax": {
@@ -100,6 +112,6 @@
  "files": 466,
  "lines": 108528,
  "packages": 16,
- "seconds": 84,
- "our_ms_per_1000_lines": 10.76
+ "seconds": 86,
+ "our_ms_per_1000_lines": 10.04
 }

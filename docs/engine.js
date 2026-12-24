@@ -148,8 +148,13 @@ globalThis.PerchEngine = (() => {
 
   // ---- JavaScript syntax: a real parser (acorn) for plain .js/.mjs/.cjs
   function jsSyntax(text, ext) {
+    if (!/^(js|mjs|cjs)$/.test(ext)) return null
+    // @babel/parser when it is loaded: on 11,700 real files and 2,000 injected errors it found every
+    // error acorn found, with no false errors (ml/results/js_parsers.json), and the semantic checks
+    // then reuse the same parse. acorn remains for hosts that load only it.
+    if (globalThis.PerchSemantic && globalThis.babelParser) return PerchSemantic.syntaxError(text, ext)
     const acorn = globalThis.acorn
-    if (!acorn || !/^(js|mjs|cjs)$/.test(ext)) return null
+    if (!acorn) return null
     const options = {ecmaVersion: 'latest', allowHashBang: true, allowAwaitOutsideFunction: true, locations: true}
     let first
     for (const sourceType of ext === 'cjs' ? ['script'] : ['module', 'script']) {
@@ -656,6 +661,11 @@ globalThis.PerchEngine = (() => {
         live.add(path)
         const h = hash(text)
         let entry = cache.get(path)
+        if (CONFIG.test(path)) {
+          // tsconfig.json / jsconfig.json: read for module paths, never reviewed as code.
+          if (!entry || entry.h !== h) { entry = {h, notes: [], blocks: [], summary: null, config: readConfig(path, text)}; cache.set(path, entry) }
+          continue
+        }
         if (!entry || entry.h !== h) {
           const ext = path.split('.').pop().toLowerCase()
           const raw = text.split(/\r\n?|\n/)
@@ -694,7 +704,8 @@ globalThis.PerchEngine = (() => {
       // Cross-file pass over the cached summaries of every live file.
       let project = null
       if (globalThis.PerchProject) {
-        const result = PerchProject.link([...live].map(p => cache.get(p) && cache.get(p).summary).filter(Boolean))
+        const configs = [...live].map(p => cache.get(p) && cache.get(p).config).filter(Boolean)
+        const result = PerchProject.link([...live].map(p => cache.get(p) && cache.get(p).summary).filter(Boolean), {configs})
         const perFile = new Map()
         for (const n of result.notes) {
           const key = n.path + '\n' + n.rule, count = (perFile.get(key) || 0) + 1
@@ -723,6 +734,27 @@ globalThis.PerchEngine = (() => {
 
   const shared = session()
   function review(sources) { return session().review(sources) }
+  // TypeScript and jsconfig project files. Only compilerOptions.baseUrl and paths are used, from the
+  // file itself (an "extends" chain is not followed). The text is JSON with comments and trailing commas.
+  const CONFIG = /(?:^|\/)[tj]sconfig(?:\.[\w.-]+)?\.json$/i
+  function readConfig(path, text) {
+    let out = '', i = 0, inString = false
+    while (i < text.length) {
+      const c = text[i]
+      if (inString) { out += c; if (c === '\\') { out += text[i + 1] || ''; i += 2; continue } if (c === '"') inString = false; i++; continue }
+      if (c === '"') { inString = true; out += c; i++; continue }
+      if (c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; continue }
+      if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); i = e < 0 ? text.length : e + 2; continue }
+      out += c; i++
+    }
+    try {
+      const o = (JSON.parse(out.replace(/,(\s*[}\]])/g, '$1')) || {}).compilerOptions || {}
+      const paths = {}
+      if (o.paths && typeof o.paths === 'object') for (const [k, v] of Object.entries(o.paths)) if (Array.isArray(v)) paths[k] = v.filter(x => typeof x === 'string')
+      if (typeof o.baseUrl !== 'string' && !Object.keys(paths).length) return null
+      return {dir: path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '', baseUrl: typeof o.baseUrl === 'string' ? o.baseUrl : null, paths}
+    } catch { return null }
+  }
   function machine(lines, ext) {
     const py = ext === 'py'
     if (!py && !jsTypes.test(ext) && ext !== 'java') return []

@@ -198,6 +198,12 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     expect(rule("src/page.ts", 3, "Promise used as a condition"))
     expect(report.findings.contains { $0.path == "src/broken.ts" && $0.title == "Syntax error" && $0.reason.contains("TypeScript") })
     expect(report.findings.contains { $0.path == "src/dead.ts" && $0.line == 3 && $0.rule == "unreachable-code" })
+    // 3.7.1: tsconfig path aliases are read from the folder, and the config is never reviewed as code.
+    try write("{\n  // aliases\n  \"compilerOptions\": { \"paths\": { \"@/*\": [\"src/*\"] } }\n}\n", "tsconfig.json", root)
+    try write("import {isAdmin} from '@/auth'\nexport function badge(id: string) {\n  const admin = isAdmin(id)\n  if (admin) return 'admin'\n  return 'user'\n}\n", "src/badge.ts", root)
+    let aliased = try Scanner.scan(root)
+    expect(aliased.findings.contains { $0.path == "src/badge.ts" && $0.line == 4 && $0.rule == "promise-misuse" })
+    expect(!aliased.findings.contains { $0.path == "tsconfig.json" })
   }
   func folder() throws -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

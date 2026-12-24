@@ -477,7 +477,8 @@ globalThis.PerchProject = (() => {
     for (const alias of [...bindings.keys()])
       if (new RegExp('(?<![\\w$.])' + esc(alias) + '\\s*=(?![=>])|function\\s+' + esc(alias) + '\\b|class\\s+' + esc(alias) + '\\b').test(t.C)) bindings.delete(alias)
     const shadow = jsShadows(t.C)
-    const calls = callsTo(new Map([...bindings].filter(([, b]) => /^\.{1,2}\//.test(b.spec))), t, new Set(imports.map(x => x.line)))
+    // Relative imports and anything a tsconfig path alias may map (resolved later); not node: built-ins.
+    const calls = callsTo(new Map([...bindings].filter(([, b]) => !/^node:/.test(b.spec))), t, new Set(imports.map(x => x.line)))
       .filter(c => !shadow(c.alias.split('.')[0], c.off))
     return {lang: 'js', path, exports, imports, stars, calls, open, esm, cjs, cjsWhole, module: esm || cjs}
   }
@@ -666,16 +667,42 @@ globalThis.PerchProject = (() => {
     }
 
     // -- JavaScript / TypeScript
+    // Path aliases from the nearest tsconfig.json or jsconfig.json above the importing file: "paths"
+    // patterns (one * each, longest prefix first, as TypeScript picks them), then plain baseUrl.
+    const configs = (options.configs || []).slice().sort((a, b) => b.dir.length - a.dir.length)
+    const within = (dir, path) => !dir || path.startsWith(dir + '/')
+    const join = (...parts) => normalize(parts.filter(x => x !== '' && x != null).join('/').split('/'))
+    function aliasTargets(from, spec) {
+      const cfg = configs.find(c => within(c.dir, from))
+      if (!cfg) return []
+      const root = join(cfg.dir, cfg.baseUrl || '.') ?? cfg.dir
+      const out = []
+      const keys = Object.keys(cfg.paths).sort((a, b) => b.replace('*', '').length - a.replace('*', '').length)
+      for (const k of keys) {
+        const star = k.indexOf('*')
+        let rest = null
+        if (star < 0) { if (spec === k) rest = '' }
+        else if (spec.startsWith(k.slice(0, star)) && spec.endsWith(k.slice(star + 1)) && spec.length >= k.length - 1) rest = spec.slice(star, spec.length - (k.length - star - 1))
+        if (rest === null) continue
+        for (const t of cfg.paths[k]) { const p = join(root, t.replace('*', rest)); if (p !== null) out.push(p) }
+        break
+      }
+      if (!out.length && cfg.baseUrl != null) { const p = join(root, spec); if (p !== null) out.push(p) }
+      return out
+    }
+    const candidates = base => {
+      const stem = base.replace(/\.(?:m|c)?js$|\.jsx$/, '')
+      return [base, base + '.ts', base + '.tsx', base + '.js', base + '.jsx', base + '.mjs', base + '.cjs', stem + '.ts', stem + '.tsx', stem + '.d.ts',
+        base + '/index.ts', base + '/index.tsx', base + '/index.js', base + '/index.jsx', base + '/index.mjs']
+    }
     const jsResolve = (from, spec) => {
-      if (!/^\.{1,2}\//.test(spec)) return null
+      if (!/^\.{1,2}\//.test(spec)) {
+        for (const base of aliasTargets(from, spec)) for (const c of candidates(base)) { const s = byPath.get(c); if (s && s.lang === 'js') return s }
+        return null
+      }
       const base = normalize([...dirOf(from).split('/'), ...spec.split('/')])
       if (base === null) return null
-      const stem = base.replace(/\.(?:m|c)?js$|\.jsx$/, '')
-      for (const c of [base, base + '.ts', base + '.tsx', base + '.js', base + '.jsx', base + '.mjs', base + '.cjs', stem + '.ts', stem + '.tsx', stem + '.d.ts',
-        base + '/index.ts', base + '/index.tsx', base + '/index.js', base + '/index.jsx', base + '/index.mjs']) {
-        const s = byPath.get(c)
-        if (s && s.lang === 'js') return s
-      }
+      for (const c of candidates(base)) { const s = byPath.get(c); if (s && s.lang === 'js') return s }
       return null
     }
     const exportCache = new Map()
@@ -714,9 +741,10 @@ globalThis.PerchProject = (() => {
     const jsFiles = [...byPath.values()].filter(s => s.lang === 'js')
     for (const s of jsFiles) {
       for (const imp of s.imports) {
-        if (!/^\.{1,2}\//.test(imp.spec)) continue
-        stats.imports++
+        const relative = /^\.{1,2}\//.test(imp.spec)
         const t = jsResolve(s.path, imp.spec)
+        if (!relative && !t) continue  // a package, or an alias with no file in this review
+        stats.imports++
         if (!t) continue
         stats.resolved++
         if (!imp.typeOnly && !imp.items.every(i => i.type)) edge(s.path, t.path, imp.line)

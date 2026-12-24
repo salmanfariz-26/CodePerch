@@ -171,7 +171,9 @@ public enum Scanner {
         result.excluded += 1
         continue
       }
-      guard info.isRegularFile == true, supported.contains(file.pathExtension.lowercased()) else {
+      guard info.isRegularFile == true,
+        supported.contains(file.pathExtension.lowercased()) || SharedEngine.isProjectConfig(path)
+      else {
         continue
       }
       guard (info.fileSize ?? Int.max) <= 128_000,

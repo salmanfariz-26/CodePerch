@@ -207,7 +207,7 @@ All 23 missed returns, read one by one (some functions were picked more than onc
 
 **Real JavaScript, read by hand.** The JS checks were run on 11,283 JavaScript files (1.31 million lines) in the same local `node_modules` and every finding was read. Missing returns are not checked in plain JavaScript: an early version gave 1,385 there, mostly intended `undefined`. Generators were excluded from the void-result check (7 false alarms), and `var r = void 0` stopped counting as a dead store. What remains: 17 unreachable statements (the 9 read in detail are correct: 8 copies of one bundled scheduler with code after a labelled break, and a switch whose every case returns or throws), 4 constant comparisons (correct: a template file compares a placeholder constant that the build replaces) and 1 Promise used as a condition (`!pathExists(...)` without `await` in a bundled test-runner chunk, a real bug).
 
-**Cost.** The checks themselves take 9.6 ms per 1,000 lines on the TypeScript files and 7.1 ms on the JavaScript files, parsing included. In a full review of the repository's own JavaScript (2,877 lines, warm, median of 5), the semantic step adds 45 ms (60 ms without it, 105 ms with it). Plain JavaScript files are currently parsed twice, by acorn for the syntax check and by @babel/parser for the tree.
+**Cost.** The checks themselves take 9.6 ms per 1,000 lines on the TypeScript files and 7.1 ms on the JavaScript files, parsing included. In a full review of the repository's own JavaScript (2,877 lines, warm, median of 5), the semantic step adds 45 ms (60 ms without it, 105 ms with it). In 3.7 plain JavaScript files were parsed twice, by acorn for the syntax check and by @babel/parser for the tree; 3.7.1 parses them once (below).
 
 **Review fixes: data flow.** The same comparison after the data-flow pass, with three more injected mistakes. Clean code, against the compiler: 0 Promise, uninitialized, null or constant-comparison findings that the compiler doesn't also report. The first run had 39 Promise findings the compiler didn't report, all from zod's own `.catch()` method; `.catch()` now counts only on a known Promise. One uninitialized finding was a `let x!: T` declaration, now respected.
 
@@ -243,6 +243,23 @@ This input is Python and Java, so the 3.7 column shows the cost of loading the p
 Timings vary by a few milliseconds between runs. The 3.4 structure pass costs about 0.8 ms per 1,000 lines on the full corpus.
 
 Node's own start-up is about 27 ms of each cold start. Heap figures move with garbage collection and are indicative only.
+
+## 3.7.1: one parser, path aliases, boundaries
+
+**Parsers.** `ml/pipeline/eval_js_parsers.mjs` runs acorn and @babel/parser over every `.js`, `.mjs` and `.cjs` file under a local node_modules folder (11,700 files, 1.68M lines; minified and 400 KB+ files skipped), then over 2,000 syntax errors injected into files both accept (nine kinds of edit; edits that stayed valid don't count). Results in `ml/results/js_parsers.json`.
+
+| | acorn | @babel/parser |
+| --- | --- | --- |
+| Clean files rejected | 14 | 10 |
+| Injected errors found | 2,000 | 2,000 |
+| Reported within one line of the edit | 1,739 | 1,722 |
+| Time per 1,000 lines | 1.09 ms | 0.79 ms |
+
+Both reject the same 10 files (9 on the same line). The 4 more acorn rejects are test files that `return` at the top level, which Node allows in CommonJS. Before the script fallback Babel also rejected one old test file using `with` in module mode, and missed 4 of the injected errors.
+
+**Constructed mistakes, against the same TypeScript files as 3.7.** `a[a.length - 1]` changed to `a[a.length]`, or a reverse loop's start changed from `a.length - 1` to `a.length`: 39 cases, 39 found on the line. `mid = (a + b) / 2` with its parentheses removed: no candidates in these files, so it is covered only by the tests. On the 1.31M lines of real JavaScript the boundary and arithmetic checks report nothing; the division check first reported 74 cases, all the deliberate -0 test (`x === 0 && 1 / x < 0`), now skipped.
+
+**Speed.** The same fixed input as the 3.7 review fixes (74 files, 25,560 lines), full warm review, median of 7 runs alternating the versions: v3.7 428 ms; v3.7 with the review fixes 460 to 470 ms; v3.7.1 461 ms. Parsing once saved about 20 ms; folding the boundary checks into an existing walk instead of a separate one saved about 20 ms more. Cold review: v3.7 632 ms, v3.7.1 655 ms.
 
 Download size of the review code: v0.2 10.7 KB; 3.3 engine 50.8 KB + pairs 11.2 KB + model 3.6 KB; 3.4 adds structure.js, 31.4 KB; 3.5 adds project.js, 43.6 KB (66.5 KB in 3.5.1 with the scope reader, binder and JS shadow ranges). The JavaScript parser (acorn 8.19.2, 248.5 KB unminified) is loaded only when a `.js`, `.mjs` or `.cjs` file is reviewed. 3.7 adds semantic.js, 35.5 KB, and @babel/parser 7.29.8, 513.4 KB unminified, loaded only when a JavaScript or TypeScript file is reviewed.
 

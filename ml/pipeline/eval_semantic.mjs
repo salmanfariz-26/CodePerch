@@ -260,6 +260,39 @@ function construct(kind, text) {
   const r = S.parse(text, 'ts')
   if (!r || !r.ast) return null
   const spots = []
+  if (kind === 'past-end' || kind === 'precedence') {
+    // past-end: x[x.length - 1] -> x[x.length], or for (let i = x.length - 1; ...; i--) -> x.length.
+    // precedence: mid = (a + b) / 2 -> a + b / 2, for names that say they hold a middle or average.
+    const src = n => text.slice(n.start, n.end)
+    const minusOneOfLength = (e, obj) => e && e.type === 'BinaryExpression' && e.operator === '-' && e.right.type === 'NumericLiteral' && e.right.value === 1 &&
+      e.left.type === 'MemberExpression' && !e.left.computed && e.left.property.name === 'length' && /^(Identifier|ThisExpression|MemberExpression)$/.test(e.left.object.type) && (!obj || src(e.left.object) === src(obj))
+    ;(function visit(n) {
+      if (!n || typeof n.type !== 'string') return
+      if (kind === 'past-end') {
+        if (n.type === 'MemberExpression' && n.computed && minusOneOfLength(n.property, n.object)) spots.push({from: n.property.left.end, to: n.property.end, line: n.loc.start.line, expect: 'index-past-end'})
+        if (n.type === 'ForStatement' && n.init && n.init.type === 'VariableDeclaration' && n.init.declarations.length === 1 && minusOneOfLength(n.init.declarations[0].init) &&
+            n.update && n.update.type === 'UpdateExpression' && n.update.operator === '--' && n.test && n.test.type === 'BinaryExpression' && n.test.operator === '>=' && n.test.right.type === 'NumericLiteral' && n.test.right.value === 0) {
+          const name = n.init.declarations[0].id.name, arr = src(n.init.declarations[0].init.left.object)
+          if (text.slice(n.body.start, n.body.end).includes(arr + '[' + name + ']')) spots.push({from: n.init.declarations[0].init.left.end, to: n.init.declarations[0].init.end, line: n.loc.start.line, expect: 'index-past-end'})
+        }
+      }
+      if (kind === 'precedence') {
+        const e = n.type === 'VariableDeclarator' && n.id.type === 'Identifier' ? n.init : n.type === 'AssignmentExpression' && n.left.type === 'Identifier' ? n.right : null
+        const name = n.type === 'VariableDeclarator' ? n.id && n.id.name : n.left && n.left.name
+        if (e && /mid|middle|avg|average|center|centre|half/i.test(name || '') && e.type === 'BinaryExpression' && e.operator === '/' && e.right.type === 'NumericLiteral' && e.right.value === 2 &&
+            e.left.type === 'BinaryExpression' && e.left.operator === '+' && e.left.extra && e.left.extra.parenthesized && /^(Identifier|MemberExpression)$/.test(e.left.right.type)) {
+          const open = text.lastIndexOf('(', e.left.start), close = text.indexOf(')', e.left.end)
+          spots.push({edits: [[close, close + 1, ''], [open, open + 1, '']], line: n.loc.start.line, expect: 'operator-precedence'})
+        }
+      }
+      for (const k in n) { if (k === 'loc') continue; const v = n[k]; if (Array.isArray(v)) v.forEach(visit); else if (v && typeof v.type === 'string') visit(v) }
+    })(r.ast)
+    if (!spots.length) return null
+    const s = spots[Math.floor(rand() * spots.length)]
+    let out = text
+    for (const [a, b, by] of s.edits || [[s.from, s.to, '']]) out = out.slice(0, a) + by + out.slice(b)
+    return {text: out, line: s.line, expect: s.expect}
+  }
   if (kind === 'null-init' || kind === 'no-init') {
     // let x = <expr>; immediately followed by a statement that reads x.<prop>: start x at null instead.
     ;(function visit(n) {
@@ -309,7 +342,7 @@ function construct(kind, text) {
   for (const ret of [...s.rets].sort((a, b) => b.start - a.start)) out = out.slice(0, ret.start) + 'return;' + out.slice(ret.end)
   return {text: out, line: s.line, expect: s.expect}
 }
-for (const kind of ['dead-store', 'void-result', 'null-init', 'no-init']) {
+for (const kind of ['dead-store', 'void-result', 'null-init', 'no-init', 'past-end', 'precedence']) {
   const r = results.injected[kind] = {by_construction: 0, found: 0, same_line: 0}
   let attempts = 0
   while (r.by_construction < 200 && attempts++ < 4000) {

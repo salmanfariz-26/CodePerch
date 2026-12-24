@@ -1,6 +1,6 @@
 globalThis.PerchScope = (() => {
   const omit=/^(?:\.|node_modules$|vendor$|out$|coverage$|dist$|build$|venv$|env$|__pycache__$|target$|generated$|pods$|deriveddata$)/i
-  const accepts=path=>/\.(?:[cm]?js|ts|[jt]sx|py|swift|java|cs|kt|rs)$/i.test(path)
+  const accepts=path=>(/\.(?:[cm]?js|ts|[jt]sx|py|swift|java|cs|kt|rs)$/i.test(path)||/(?:^|\/)[tj]sconfig(?:\.[\w.-]+)?\.json$/i.test(path))
     && !/(credential|secret|password|private_key|token\.|config\.local|min\.js|bundle\.js|\.d\.ts$)/i.test(path)
   const sensitive=/\0|-----BEGIN [^\n]{0,20}PRIVATE KEY|\b(?:api[_-]?key|access[_-]?token|password|passwd|secret|authorization|private[_-]?key)\b.{0,10}[:=]|gh[pousr]_[\w]{16}|sk-[a-zA-Z0-9_-]{18}|AKIA[A-Z0-9]{16}/i
   async function collect(input, mode, previous=new Map()) {

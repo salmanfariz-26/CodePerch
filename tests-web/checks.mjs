@@ -561,6 +561,38 @@ check('exports, data flow and values (3.7 review)', () => {
   assert.deepEqual(one('export function f(a: number[]) {\n  let first = true\n  for (const x of a) if (first === true) first = false\n  return 0\n}\n'), [])
   assert.deepEqual(one('const A = 30\nconst B = 60\nif (A > B) throw new Error("bad config")\n'), [], 'two named constants: a deliberate check')
 })
+check('one parser and path aliases (3.7.1)', () => {
+  // Plain JavaScript syntax comes from @babel/parser when it is loaded; module-only complaints fall back to script.
+  const syn = text => review([{path: 'a.js', text}]).notes.filter(n => n.rule === 'js-syntax').map(n => n.line)
+  assert.deepEqual(syn('function f() {\n  return 1\n'), [3], 'end of file, as acorn reports it too')
+  assert.deepEqual(syn('with (Math) { console.log(PI) }\n'), [])
+  assert.deepEqual(syn('const a = 1\nconst a = 2\n'), [2], 'a redeclared const is a syntax error in both parsers')
+  // tsconfig paths and baseUrl, with comments and trailing commas; nearest config wins.
+  const cfg = {path: 'tsconfig.json', text: '{\n  // aliases\n  "compilerOptions": {\n    "baseUrl": ".",\n    "paths": { "@/*": ["src/*"], "#lib": ["src/lib/index.ts"], },\n  },\n}\n'}
+  const lib = {path: 'src/lib/index.ts', text: 'export async function ready() { return true }\nexport function two(a: number, b: number) { return a + b }\n'}
+  const at = (files, path) => review(files).notes.filter(n => n.path === path).map(n => n.rule + ':' + n.line)
+  assert.ok(at([cfg, lib, {path: 'src/app/main.ts', text: "import { ready } from '@/lib'\nif (ready()) console.log(1)\n"}], 'src/app/main.ts').includes('promise-misuse:2'))
+  assert.ok(at([cfg, lib, {path: 'src/app/main.ts', text: "import { ready } from '#lib'\nif (ready()) console.log(1)\n"}], 'src/app/main.ts').includes('promise-misuse:2'))
+  assert.ok(at([cfg, lib, {path: 'src/app/main.ts', text: "import { ready } from 'src/lib'\nif (ready()) console.log(1)\n"}], 'src/app/main.ts').includes('promise-misuse:2'), 'baseUrl')
+  assert.ok(at([cfg, lib, {path: 'src/app/main.ts', text: "import { redy } from '@/lib'\nconsole.log(redy)\n"}], 'src/app/main.ts').includes('import-missing:1'), 'a missing export through an alias')
+  // Without the config, or for a package, nothing is resolved or reported.
+  assert.deepEqual(at([lib, {path: 'src/app/main.ts', text: "import { ready } from '@/lib'\nif (ready()) console.log(1)\n"}], 'src/app/main.ts').filter(r => /promise|cross-file|import-missing/.test(r)), [])
+  assert.deepEqual(at([cfg, lib, {path: 'src/app/main.ts', text: "import { readFile } from 'fs'\nimport x from 'react'\nreadFile('a', x)\n"}], 'src/app/main.ts').filter(r => /cross-file|import-missing/.test(r)), [])
+  assert.deepEqual(review([cfg]).notes, [], 'a config file is never reviewed as code')
+  assert.equal(review([{path: 'tsconfig.json', text: '{ not json'}, lib]).notes.filter(n => n.path === 'tsconfig.json').length, 0)
+  // Boundaries and arithmetic, each with its line, and the correct form left alone.
+  const rules = /index-past-end|math-single|clamp|operator-precedence|divide-by-zero/
+  const got = text => review([{path: 'm.ts', text}]).notes.filter(n => rules.test(n.rule)).map(n => n.rule + ':' + n.line)
+  assert.deepEqual(got('export function f(a: number[]) {\n  return a[a.length]\n}\n'), ['index-past-end:2'])
+  assert.deepEqual(got('export function f(a: number[], x: number) {\n  a[a.length] = x\n  return a[a.length - 1]\n}\n'), [])
+  assert.deepEqual(got('export function f(a: number[]) {\n  let s = 0\n  for (let i = a.length; i >= 0; i--) s += a[i]\n  return s\n}\n'), ['index-past-end:3'])
+  assert.deepEqual(got('export function f(a: number[]) {\n  let s = 0\n  for (let i = a.length; i > 0; i--) s += a[i - 1]\n  return s\n}\n'), [])
+  assert.deepEqual(got('export function f(x: number, a: number[]) {\n  return Math.max(x) + Math.max(...a) + Math.min(x, 0)\n}\n'), ['math-single-argument:2'])
+  assert.deepEqual(got('export function f(x: number) {\n  const a = Math.min(Math.max(x, 0), 100)\n  return a + Math.max(Math.min(x, 0), 100)\n}\n'), ['clamp-reversed:3'])
+  assert.deepEqual(got('export function f(lo: number, hi: number) {\n  const mid = lo + hi / 2\n  const m2 = lo + (hi - lo) / 2\n  return mid + m2 + (lo + hi) / 2\n}\n'), ['operator-precedence:2'])
+  assert.deepEqual(got('export function f(total: number) {\n  let count = 0\n  return total / count\n}\n'), ['divide-by-zero:3'])
+  assert.deepEqual(got('export function f(x: number, xs: number[]) {\n  if (x === 0) return 1 / x < 0\n  let n = 0\n  for (const v of xs) n += v\n  return 10 / n\n}\n'), [], 'x === 0 may be -0, and n changes in the loop')
+})
 check('robust on hostile input', () => {
   const long = 'x = ' + ' '.repeat(15000) + '\n' + 'y'.repeat(1700) + '(\n'
   const t = performance.now(); findings('a.py', long); findings('a.js', long); assert.ok(performance.now() - t < 500)

@@ -12,7 +12,15 @@ globalThis.PerchSemantic = (() => {
   const TYPE_ONLY = /^(TSTypeAnnotation|TSTypeParameterDeclaration|TSTypeParameterInstantiation|TSInterfaceDeclaration|TSTypeAliasDeclaration|TSDeclareFunction|TSDeclareMethod|TSModuleDeclaration|TSAbstractMethodDefinition|TSIndexSignature|TSEnumDeclaration|TSImportEqualsDeclaration|TSExportAssignment|TSNamespaceExportDeclaration|TSInterfaceBody|TSTypeReference)$/
 
   // ---- parsing
+  // One parse per file version: the syntax check and the semantic checks share it.
+  let last = {text: null, ext: null, result: null}
   function parse(text, ext) {
+    if (last.text === text && last.ext === ext) return last.result
+    const result = parseNow(text, ext)
+    last = {text, ext, result}
+    return result
+  }
+  function parseNow(text, ext) {
     const babel = globalThis.babelParser
     if (!babel) return null
     const plugins = ext === 'ts' || ext === 'mts' || ext === 'cts' ? ['typescript'] : ext === 'tsx' ? ['typescript', 'jsx'] : ['jsx']
@@ -20,6 +28,11 @@ globalThis.PerchSemantic = (() => {
       allowImportExportEverywhere: true, allowUndeclaredExports: true, allowNewTargetOutsideFunction: true, allowSuperOutsideMethod: true, attachComment: false}
     try {
       const ast = babel.parse(text, options)
+      // A module-only complaint (with, octal literals, reserved words in strict mode) in a file that
+      // parses cleanly as a script: it is a script.
+      if (ast.errors && ast.errors.length && ext !== 'ts' && ext !== 'tsx' && ext !== 'mts' && ext !== 'cts') {
+        try { const s = babel.parse(text, {...options, sourceType: 'script'}); if (!s.errors || !s.errors.length) return {ast: s, errors: []} } catch {}
+      }
       return {ast, errors: ast.errors || []}
     } catch (e) {
       // CommonJS files with "use strict" quirks or with-statements parse as scripts.
@@ -355,6 +368,7 @@ globalThis.PerchSemantic = (() => {
     const {parents} = tree
     const reads = new Map()       // Identifier node -> value at the read
     const compares = new Map()    // BinaryExpression node -> {value: true|false} when it folds
+    const zeros = new Map()       // a / b or a % b where the variable b is 0 on every path here
     const declValue = new Map()   // decl -> value of its initializer (for decls never reassigned)
     const queue = [], queued = new Set()
     // Written from a nested function: its value at any point is unknown.
@@ -497,6 +511,11 @@ globalThis.PerchSemantic = (() => {
         case 'BinaryExpression': {
           const a = ev(n.left, st), b = ev(n.right, st)
           if (n.operator === 'in' || n.operator === 'instanceof') return {k: 'bool'}
+          if (n.operator === '/' || n.operator === '%') {
+            // Only a zero that was assigned: one known from x === 0 may be -0, and 1 / x is the usual -0 test.
+            if (unwrap(n.right).type === 'Identifier' && b.k === 'num' && b.v === 0 && !b.nar) zeros.set(n, b)
+            else zeros.delete(n)
+          }
           const f = (a.k === b.k && (a.k === 'num' || a.k === 'str' || a.k === 'bool')) || (/^[=!]==?$/.test(n.operator) && known(a) && known(b)) ? fold(n.operator, a, b) : null
           if (/^(===|!==|==|!=|<|>|<=|>=)$/.test(n.operator)) {
             if (typeof f === 'boolean') compares.set(n, {value: f, a, b})
@@ -809,10 +828,10 @@ globalThis.PerchSemantic = (() => {
     // eval or with makes any variable's value unknown in that function: skip the whole file then.
     let dynamic = false
     ;(function scan(n) { if (dynamic || !n || typeof n.type !== 'string') return; if (n.type === 'WithStatement' || (n.type === 'CallExpression' && n.callee.type === 'Identifier' && n.callee.name === 'eval')) { dynamic = true; return } for (const [, c] of children(n)) scan(c) })(ast)
-    if (dynamic) return {reads, compares}
+    if (dynamic) return {reads, compares, zeros}
     analyzeFunction(ast.program ? {type: 'Program', body: ast.program.body} : ast)
     for (let i = 0; i < queue.length && i < 5000; i++) analyzeFunction(queue[i])
-    return {reads, compares}
+    return {reads, compares, zeros}
   }
 
   // ---- the checks
@@ -925,8 +944,10 @@ globalThis.PerchSemantic = (() => {
       return literal(d.init)
     }
     const shown = l => l.type === 'StringLiteral' ? JSON.stringify(l.value) : String(l.value)
+    const boundary = boundaries(tree, add, src)
     ;(function walk(n) {
       if (!n || typeof n.type !== 'string') return
+      boundary(n)
       if (n.type === 'BinaryExpression' && /^(===|!==|==|!=)$/.test(n.operator)) {
         for (const [a, b] of [[n.left, n.right], [n.right, n.left]]) {
           const v = constValue(a), lit = literal(b)
@@ -1090,7 +1111,82 @@ globalThis.PerchSemantic = (() => {
         (known ? known.name + ' is always ' + shownValue(fl.reads.get(known)) + ' here, so ' : 'The values on both sides are fixed here, so ') + src(n) + ' is always ' + c.value + '.',
         c.value ? 'The check never stops anything.' : 'The guarded code never runs.', 'Compare the value you meant, or remove the check.', '', 'constant-comparison')
     }
+    for (const [n] of fl.zeros || []) {
+      const line = lineOf(n), name = unwrapX(n.right).name
+      if (reported.has('divide-by-zero:' + line) || typed(n.right)) continue
+      once('divide-by-zero', line)
+      add(line, 'Bug risk', 'high', 'likely', n.operator === '%' ? 'Remainder by zero' : 'Divides by zero',
+        name + ' is always 0 here, so ' + src(n) + (n.operator === '%' ? ' is always NaN.' : ' is Infinity or NaN.'),
+        'JavaScript doesn\'t throw on this; the bad number spreads quietly into later results.', 'Check for 0 before dividing, or use the value you meant.', '', 'divide-by-zero')
+    }
     return facts
+  }
+
+  // Index and arithmetic slips visible in the syntax tree alone.
+  function boundaries(tree, add, src) {
+    const {parents} = tree
+    const unwrap = n => { while (n && /^(TSAsExpression|TSSatisfiesExpression|TSNonNullExpression|ParenthesizedExpression|TSTypeAssertion)$/.test(n.type)) n = n.expression; return n }
+    const plain = n => { n = unwrap(n); return n.type === 'Identifier' || n.type === 'ThisExpression' || (n.type === 'MemberExpression' && !n.computed && plain(n.object)) }
+    const lengthOf = (n, of) => { n = unwrap(n); return n.type === 'MemberExpression' && !n.computed && n.property.name === 'length' && plain(n.object) && (!of || src(n.object) === src(of)) }
+    const num = n => { n = unwrap(n); if (n.type === 'NumericLiteral' || (n.type === 'Literal' && typeof n.value === 'number')) return n.value; if (n.type === 'UnaryExpression' && n.operator === '-') { const v = num(n.argument); return v === null ? null : -v } return null }
+    const isWrite = n => { const p = parents.get(n); return p && ((p.type === 'AssignmentExpression' && p.left === n) || (p.type === 'UpdateExpression') || (p.type === 'UnaryExpression' && p.operator === 'delete')) }
+    const mathCall = (n, name) => { n = unwrap(n); return n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed && n.callee.object.type === 'Identifier' && n.callee.object.name === 'Math' && n.callee.property.name === name ? n : null }
+    const done = new Set()
+    const report = (n, ...rest) => { const line = n.loc.start.line - 1; if (done.has(line)) return; done.add(line); add(line, ...rest) }  // add() takes 0-based lines
+    const check = n => {
+      // arr[arr.length] read: always undefined (writing there appends, which is fine).
+      if (n.type === 'MemberExpression' && n.computed && plain(n.object) && lengthOf(n.property, n.object) && !isWrite(n))
+        report(n, 'Logic', 'high', 'likely', 'Reads one past the end', src(n) + ' is always undefined: the last item is at ' + src(n.object) + '[' + src(n.object) + '.length - 1].',
+          'Code after this works with undefined instead of the last item.', 'Use .length - 1, or .at(-1).', src(n.object) + '[' + src(n.object) + '.length - 1]', 'index-past-end')
+      // for (let i = a.length; i >= 0; i--) { a[i] }: the first pass reads past the end.
+      if (n.type === 'ForStatement' && n.init && n.init.type === 'VariableDeclaration' && n.init.declarations.length === 1 && n.test && n.update) {
+        const d = n.init.declarations[0], name = d.id.type === 'Identifier' ? d.id.name : null
+        const t = unwrap(n.test), u = n.update
+        const down = u.type === 'UpdateExpression' && u.operator === '--' && u.argument.type === 'Identifier' && u.argument.name === name
+        if (name && d.init && lengthOf(d.init) && down && t.type === 'BinaryExpression' && t.left.type === 'Identifier' && t.left.name === name &&
+            ((t.operator === '>=' && num(t.right) === 0) || (t.operator === '>' && num(t.right) === -1))) {
+          const arr = unwrap(d.init).object
+          let hit = null
+          ;(function w(x) { if (hit || !x || typeof x.type !== 'string') return; if (/Function/.test(x.type)) return
+            if (x.type === 'MemberExpression' && x.computed && src(x.object) === src(arr) && unwrap(x.property).type === 'Identifier' && unwrap(x.property).name === name && !isWrite(x)) hit = x
+            for (const [, c] of children(x)) w(c) })(n.body)
+          if (hit) report(n, 'Logic', 'high', 'likely', 'Loop starts one past the end', 'The loop starts at ' + src(d.init) + ' and reads ' + src(hit) + ', so its first pass reads past the end.',
+            'The first item read is undefined.', 'Start at ' + src(d.init) + ' - 1.', src(d.init) + ' - 1', 'index-past-end')
+        }
+      }
+      if (n.type !== 'CallExpression' && n.type !== 'VariableDeclarator' && n.type !== 'AssignmentExpression') return
+      // Math.max(x) / Math.min(x): a single value is returned unchanged.
+      if (n.type === 'CallExpression') for (const which of ['max', 'min']) {
+        const c = n.type === 'CallExpression' && mathCall(n, which)
+        if (c && c.arguments.length === 1 && c.arguments[0].type !== 'SpreadElement' && !/Array|Spread/.test(c.arguments[0].type))
+          report(n, 'Logic', 'medium', 'likely', 'Math.' + which + ' of one value', src(c) + ' just returns ' + src(c.arguments[0]) + '.',
+            'A limit was probably meant here and is missing.', 'Add the second value, such as Math.' + which + '(' + src(c.arguments[0]) + ', 0).', '', 'math-single-argument')
+      }
+      // Clamp with the bounds the wrong way round: Math.min(Math.max(x, 10), 0) is always 0.
+      if (n.type === 'CallExpression') for (const [outer, inner] of [['min', 'max'], ['max', 'min']]) {
+        const o = n.type === 'CallExpression' && mathCall(n, outer)
+        if (!o || o.arguments.length !== 2) continue
+        const i = o.arguments.findIndex(a => mathCall(a, inner) && mathCall(a, inner).arguments.length === 2)
+        if (i < 0) continue
+        const ic = mathCall(o.arguments[i], inner), bOuter = num(o.arguments[1 - i]), bInner = ic.arguments.map(num).find(v => v !== null)
+        if (bOuter === null || bInner === undefined || ic.arguments.every(a => num(a) !== null)) continue
+        const lo = outer === 'min' ? bInner : bOuter, hi = outer === 'min' ? bOuter : bInner
+        if (lo > hi) report(n, 'Logic', 'high', 'likely', 'Clamp bounds are reversed', src(n) + ' is always ' + bOuter + ': the lower bound ' + lo + ' is above the upper bound ' + hi + '.',
+          'The value never changes with the input.', 'Swap the two bounds.', '', 'clamp-reversed')
+      }
+      // mid = lo + hi / 2: division binds first.
+      if ((n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && n.init) || (n.type === 'AssignmentExpression' && n.operator === '=' && n.left.type === 'Identifier')) {
+        const name = n.type === 'VariableDeclarator' ? n.id.name : n.left.name, e = n.type === 'VariableDeclarator' ? n.init : n.right
+        if (/mid|middle|avg|average|center|centre|half/i.test(name) && e.type === 'BinaryExpression' && e.operator === '+' && !(e.extra && e.extra.parenthesized)) {
+          const r = e.right
+          if (r.type === 'BinaryExpression' && r.operator === '/' && num(r.right) === 2 && !(r.extra && r.extra.parenthesized) && plain(r.left) && plain(e.left))
+            report(n, 'Logic', 'high', 'likely', 'Average without parentheses', src(e) + ' divides only ' + src(r.left) + ' by 2, because / runs before +.',
+              name + ' ends up past the middle.', 'Write (' + src(e.left) + ' + ' + src(r.left) + ') / 2.', '(' + src(e.left) + ' + ' + src(r.left) + ') / 2', 'operator-precedence')
+        }
+      }
+    }
+    // Called for every node by analyzeJs's own walk, so no extra pass over the tree.
+    return n => { const t = n.type; if (t === 'MemberExpression' || t === 'ForStatement' || t === 'CallExpression' || t === 'VariableDeclarator' || t === 'AssignmentExpression') check(n) }
   }
 
   function enclosingClass(n, parents) {

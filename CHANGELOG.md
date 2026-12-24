@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.7.1
+
+- **One parser for JavaScript.** Plain JavaScript was parsed twice, by acorn for the syntax check and by @babel/parser for the semantic checks. On 11,700 real files (1.68M lines) and 2,000 injected syntax errors, Babel found every error acorn found and reported no file acorn accepted, once a module-only complaint (`with` in an old test file) falls back to script mode. Babel now does both jobs from one parse. The browser loads acorn only if Babel fails to load, and the Mac app no longer bundles it (249 KB). Four old test files that `return` at the top level are accepted now, as Node accepts them in CommonJS.
+- **TypeScript path aliases.** Imports such as `@/lib/auth` resolve through `compilerOptions.paths` and `baseUrl` in the nearest `tsconfig.json` or `jsconfig.json`, so cross-file checks (missing exports, argument counts, Promises) follow them. Opening a folder now picks up those two files, in the browser and the Mac app. They are never reviewed as code. An `extends` chain isn't followed.
+- **Boundaries and arithmetic.** Reading `a[a.length]`, a reverse loop that starts at `a.length` and reads `a[i]`, `Math.max(x)` or `Math.min(x)` with one value, a clamp whose fixed bounds are reversed (always the same result), `mid = lo + hi / 2`, and division or `%` by a variable that is 0 on that path. A zero known only from `x === 0` is skipped, since `1 / x` is the usual test for -0.
+
+### How it was measured
+
+See BENCHMARKS.md, "3.7.1". The parser comparison is `ml/pipeline/eval_js_parsers.mjs`.
+
 ## 3.7
 
 Checks that read a real syntax tree, in the browser and the Mac app.

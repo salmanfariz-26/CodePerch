@@ -1,8 +1,8 @@
 import Foundation
 import JavaScriptCore
 
-// The shared review engine (docs/engine.js and the scripts it uses, with acorn and
-// @babel/parser for syntax trees) runs
+// The shared review engine (docs/engine.js and the scripts it uses, with
+// @babel/parser for JavaScript and TypeScript syntax trees) runs
 // here in JavaScriptCore, the same code the browser runs in its worker. One
 // context is created on first use and kept, so later scans reuse the per-file
 // cache inside the engine and only changed files are analysed again.
@@ -14,7 +14,14 @@ enum SharedEngine {
   nonisolated(unsafe) private static var session: JSValue?
 
   static func handles(_ path: String) -> Bool {
-    languages.contains((path as NSString).pathExtension.lowercased())
+    languages.contains((path as NSString).pathExtension.lowercased()) || isProjectConfig(path)
+  }
+
+  /// tsconfig.json and jsconfig.json (also tsconfig.base.json and similar): the engine reads their
+  /// path aliases and never reviews them as code.
+  static func isProjectConfig(_ path: String) -> Bool {
+    let name = (path as NSString).lastPathComponent.lowercased()
+    return (name.hasPrefix("tsconfig") || name.hasPrefix("jsconfig")) && name.hasSuffix(".json")
   }
 
   private static func load() throws -> JSValue {
@@ -22,7 +29,7 @@ enum SharedEngine {
     let bundle = Bundle.main.url(forResource: "CodePerch_PerchCore", withExtension: "bundle")
       .flatMap { Bundle(url: $0) } ?? Bundle.module
     guard let made = JSContext() else { throw CocoaError(.executableLoad) }
-    for name in ["acorn", "babel-parser", "pairs", "model", "structure", "project", "semantic", "engine"] {
+    for name in ["babel-parser", "pairs", "model", "structure", "project", "semantic", "engine"] {
       guard let url = bundle.url(forResource: name, withExtension: "js") else {
         throw CocoaError(.fileNoSuchFile)
       }
