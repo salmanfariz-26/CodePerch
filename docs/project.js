@@ -104,7 +104,7 @@ globalThis.PerchProject = (() => {
       const expectsError = EXPECTS_ERROR.test(rawLines.slice(Math.max(0, line - 3), line + 1).join('\n'))
       // Inside a reflected operator (__radd__, __rmod__...) arguments are swapped on purpose.
       const reflected = rawLines.slice(Math.max(0, line - 8), line + 1).some(x => /\bdef\s+__r[a-z]+__\s*\(/.test(x))
-      calls.push({alias, binding: b, member, line, args, expectsError, reflected})
+      calls.push({alias, binding: b, member, line, off: m.index, args, expectsError, reflected})
       if (calls.length >= 5000) break  // large test files make thousands of calls
     }
     return calls
@@ -296,7 +296,18 @@ globalThis.PerchProject = (() => {
     for (const a of reassigned) bindings.delete(a)
     for (const [a, b] of [...bindings]) if (b.kind === 'ambiguous') bindings.delete(a)
     const importLines = new Set(imports.map(x => x.line))
-    const calls = callsTo(bindings, t, importLines)
+    // Keep a call only where the name, by Python's scope rules, still means the
+    // import that bound it: a parameter, local or comprehension variable with
+    // the same name hides it, and so does a second binding in the same scope.
+    const scopes = pyScopes(lines, raw)
+    const calls = callsTo(bindings, t, importLines).filter(c => {
+      const st = scopes.statementAt(c.off)
+      if (!st) return false
+      const head = c.alias.split('.')[0]
+      if (scopes.hidden(st, c.off, head)) return false
+      const r = scopes.binding(st.scope, head)
+      return !!r && r.kind === 'import' && r.line === c.binding.line
+    })
     const all = /^__all__\s*=\s*[[(]([^\])]*)[\])]/m.exec(t.R)
     return {lang: 'py', path, names, defs, open, imports, calls,
       exported: all ? new Set([...all[1].matchAll(/['"](\w+)['"]/g)].map(x => x[1])) : null}
@@ -316,6 +327,54 @@ globalThis.PerchProject = (() => {
     }
     return {params, required, max: params.length, variadic: rest}
   }
+  // Where a JS/TS name is declared again below module level: parameters of
+  // functions, methods and arrows, catch variables, and const/let/var/function/
+  // class declarations (destructuring included). Returns a test
+  // (name, offset) => whether the name means something else at that offset.
+  const JS_CONTROL = /^(?:if|for|while|switch|catch|with|return|typeof|await|new|delete|void|in|of|do|else)$/
+  function jsShadows(C) {
+    const ranges = new Map()
+    const add = (names, from, to) => { for (const nm of names) { if (!ranges.has(nm)) ranges.set(nm, []); ranges.get(nm).push([from, to]) } }
+    const idents = text => [...text.replace(/:[^,=)}\]]*/g, ' ').matchAll(/(?<![\w$.:'"])([A-Za-z_$][\w$]*)(?![\w$]*\s*:)/g)].map(m => m[1])
+    // the block around an offset
+    const blockAround = off => {
+      let depth = 0
+      for (let k = off; k >= 0; k--) { const c = C[k]; if (c === '}') depth++; else if (c === '{') { if (!depth) { const z = closing(C, k, 200000); return [k, z > 0 ? z : C.length] } depth-- } }
+      return [0, C.length]
+    }
+    // the body after a parameter list: a block, or an arrow's expression up to its enclosing bracket or statement end
+    const bodyAfter = at => {
+      const m = /^\s*(?::[^={;]*)?(=>)?\s*/.exec(C.slice(at, at + 200))
+      const k = at + m[0].length
+      if (C[k] === '{') { const z = closing(C, k, 200000); return [k, z > 0 ? z : C.length] }
+      if (!m[1]) return null
+      let depth = 0, z = k
+      for (; z < C.length; z++) { const c = C[z]; if ('([{'.includes(c)) depth++; else if (')]}'.includes(c)) { if (!depth) break; depth-- } else if (!depth && (c === ';' || c === '\n' && !/[,+\-*/&|?:=(]\s*$/.test(C.slice(k, z)))) break }
+      return [k, z]
+    }
+    for (let k = 0; k < C.length; k++) {
+      if (C[k] !== '(') continue
+      const before = C.slice(Math.max(0, k - 40), k), word = (/([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*$/.exec(before) || [])[1]
+      if (word && JS_CONTROL.test(word) && word !== 'catch') continue
+      const close = closing(C, k, 20000)
+      if (close < 0) continue
+      if (word === 'catch') { const b = bodyAfter(close + 1); if (b) add(idents(C.slice(k + 1, close)), b[0], b[1]); continue }
+      const b = bodyAfter(close + 1)
+      if (!b) continue
+      const arrow = /^\s*(?::[^={;]*?)?=>/.test(C.slice(close + 1, close + 200))
+      if (!arrow && !word) continue  // a plain parenthesised expression followed by a block is not a function
+      add(idents(C.slice(k + 1, close)), b[0], b[1])
+    }
+    for (const m of C.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*=>/g)) { const b = bodyAfter(m.index + m[0].length - 2); if (b) add([m[1]], b[0], b[1]) }
+    for (const m of C.matchAll(/\b(?:const|let|var)\s+([{\[][^=;]*?[}\]]|[A-Za-z_$][\w$]*)/g)) {
+      const names = /^[{\[]/.test(m[1]) ? idents(m[1].slice(1, -1)) : [m[1]]
+      const [a, z] = blockAround(m.index)
+      add(names, a, z)
+    }
+    for (const m of C.matchAll(/\b(?:function\*?|class)\s+([A-Za-z_$][\w$]*)/g)) { const [a, z] = blockAround(m.index); if (a > 0 || z < C.length) add([m[1]], a, z) }
+    return (name, off) => (ranges.get(name) || []).some(([a, z]) => off >= a && off < z)
+  }
+
   function summarizeJs(path, lines, raw) {
     const t = texts(lines, raw)
     const spec = (a, z) => unquote(t.R.slice(a, z))
@@ -417,7 +476,9 @@ globalThis.PerchProject = (() => {
     }
     for (const alias of [...bindings.keys()])
       if (new RegExp('(?<![\\w$.])' + esc(alias) + '\\s*=(?![=>])|function\\s+' + esc(alias) + '\\b|class\\s+' + esc(alias) + '\\b').test(t.C)) bindings.delete(alias)
+    const shadow = jsShadows(t.C)
     const calls = callsTo(new Map([...bindings].filter(([, b]) => /^\.{1,2}\//.test(b.spec))), t, new Set(imports.map(x => x.line)))
+      .filter(c => !shadow(c.alias.split('.')[0], c.off))
     return {lang: 'js', path, exports, imports, stars, calls, open, esm, cjs, cjsWhole, module: esm || cjs}
   }
 
@@ -778,7 +839,28 @@ globalThis.PerchProject = (() => {
   const assignAt = (t, k) => t[k] === '=' && !'=!<>:+-*/%&|^@'.includes(t[k - 1] || '') && t[k + 1] !== '=' ? 1 : 0
   const semicolonAt = (t, k) => t[k] === ';' ? 1 : 0
 
-  function pythonCalls(lines, raw) {
+  // The scope index of one Python file, shared by the same-file call check
+  // (pythonCalls) and the cross-file call collector (summarizePython). The last
+  // result is kept, since both read the same file one after the other.
+  let scopeMemo = null
+  function pyScopes(lines, raw) {
+    const text = raw.join('\n')
+    if (scopeMemo && scopeMemo.text === text) return scopeMemo.value
+    const value = buildScopes(lines, raw)
+    scopeMemo = {text, value}
+    return value
+  }
+  // exec(code) or exec(code, globals()) can define module names; exec(code, namespace) cannot.
+  function execRebinds(C) {
+    for (const m of C.matchAll(/(?<![\w.])exec\s*\(/g)) {
+      const open = m.index + m[0].length - 1, close = closing(C, open)
+      if (close < 0) return true
+      const args = spans(C, open + 1, close)
+      if (args.length < 2 || /\b(?:globals|locals|vars)\s*\(|__dict__/.test(C.slice(args[1][0], args[1][1]))) return true
+    }
+    return false
+  }
+  function buildScopes(lines, raw) {
     const t = texts(lines, raw), C = t.C, n = lines.length
     const start = new Array(n).fill(true), indent = new Array(n).fill(0)
     let depth = 0
@@ -787,7 +869,8 @@ globalThis.PerchProject = (() => {
       indent[i] = lines[i].match(/^\s*/)[0].replace(/\t/g, '        ').length
       for (const c of lines[i]) { if ('([{'.includes(c)) depth++; else if (')]}'.includes(c)) depth = Math.max(0, depth - 1) }
     }
-    const dynamic = /\bexec\s*\(|\bglobals\s*\(\s*\)|\b(?:vars|locals)\s*\(\s*\)\s*\[|\bsys\.modules\s*\[|\b__dict__\b|^\s*from\s+\S+\s+import\s+\*/m.test(C)
+    // Only writes can rebind a module name behind the reader's back; reads of globals() or sys.modules cannot.
+    const dynamic = execRebinds(C) || /\b(?:globals|vars|locals)\s*\(\s*\)\s*\[[^\]\n]*\]\s*=(?!=)|\bglobals\s*\(\s*\)\s*\.\s*(?:update|setdefault)\b|\bsetattr\s*\(\s*sys\.modules\b|\bsys\.modules\s*\[\s*__name__\s*\]\s*(?:\.\s*\w+\s*=(?!=)|\.__dict__)|^\s*from\s+\S+\s+import\s+\*/m.test(C)
     const module = {kind: 'module', parent: null, names: new Map(), globals: new Set(), nonlocals: new Set(), indent: -1}
     const scopes = [module], globalNames = new Set(), nonlocalNames = new Set()
     const statements = []
@@ -852,9 +935,9 @@ globalThis.PerchProject = (() => {
         else if (/^(?:async\s+)?with\b/.test(s)) for (const w of s.matchAll(/\bas\s+(\([^)]*\)|[A-Za-z_]\w*)/g)) targetNames(w[1], []).forEach(x => bind(scope, x, {kind: 'value'}))
         else if ((m = /^except\b[\s\S]*\bas\s+([A-Za-z_]\w*)/.exec(s))) bind(scope, m[1], {kind: 'value'})
         else if ((m = /^import\s+([\s\S]+)/.exec(s))) {
-          for (const part of m[1].split(',')) { const q = part.trim().split(/\s+as\s+/); const nm = (q[1] || q[0].split('.')[0]).trim(); if (/^\w+$/.test(nm)) bind(scope, nm, {kind: 'import'}) }
+          for (const part of m[1].split(',')) { const q = part.trim().split(/\s+as\s+/); const nm = (q[1] || q[0].split('.')[0]).trim(); if (/^\w+$/.test(nm)) bind(scope, nm, {kind: 'import', line: t.lineAt(st.from)}) }
         } else if ((m = /^from\s+\S+\s+import\s+([\s\S]+)/.exec(s))) {
-          for (const part of m[1].replace(/[()\\]/g, ' ').split(',')) { const q = part.trim().split(/\s+as\s+/); const nm = (q[1] || q[0]).trim(); if (/^\w+$/.test(nm)) bind(scope, nm, {kind: 'import'}) }
+          for (const part of m[1].replace(/[()\\]/g, ' ').split(',')) { const q = part.trim().split(/\s+as\s+/); const nm = (q[1] || q[0]).trim(); if (/^\w+$/.test(nm)) bind(scope, nm, {kind: 'import', line: t.lineAt(st.from)}) }
         } else if ((m = /^global\s+([\s\S]+)/.exec(s))) m[1].split(',').forEach(x => { x = x.trim(); scope.globals.add(x); globalNames.add(x) })
         else if ((m = /^nonlocal\s+([\s\S]+)/.exec(s))) m[1].split(',').forEach(x => { x = x.trim(); scope.nonlocals.add(x); nonlocalNames.add(x) })
         else if ((m = /^del\s+([\s\S]+)/.exec(s))) targetNames(m[1], []).forEach(x => bind(scope, x, {kind: 'value'}))
@@ -870,15 +953,17 @@ globalThis.PerchProject = (() => {
       }
     }
 
-    // What a name refers to at a statement in `scope`: a def/class record, or null.
-    const resolve = (scope, name) => {
+    // The one binding a name has at a statement in `scope` (a def, class,
+    // import, parameter or value record), or null when Python could see more
+    // than one value there or none at all.
+    const binding = (scope, name) => {
       let cur = scope, first = true
       while (cur) {
         if (cur.nonlocals.has(name)) return null
         if (cur.globals.has(name)) { cur = module; first = false }
         if ((first || cur.kind !== 'class') && cur.names.has(name)) {
           const recs = cur.names.get(name)
-          if (recs.length !== 1 || (recs[0].kind !== 'def' && recs[0].kind !== 'class')) return null
+          if (recs.length !== 1) return null
           if (cur === module && (globalNames.has(name) || dynamic)) return null
           if (cur !== module && nonlocalNames.has(name)) return null
           return recs[0]
@@ -887,6 +972,15 @@ globalThis.PerchProject = (() => {
         cur = cur.parent; first = false
       }
       return null
+    }
+    // What a called name refers to: a def/class record, or null.
+    const resolve = (scope, name) => { const r = binding(scope, name); return r && (r.kind === 'def' || r.kind === 'class') ? r : null }
+    // The statement that holds a source offset (statements are in order and do not overlap).
+    const starts = statements.map(st => st.from)
+    const statementAt = off => {
+      let lo = 0, hi = statements.length - 1, found = -1
+      while (lo <= hi) { const mid = (lo + hi) >> 1; if (starts[mid] <= off) { found = mid; lo = mid + 1 } else hi = mid - 1 }
+      return found >= 0 && off < statements[found].to ? statements[found] : null
     }
     const callable = (def, dropFirst) => {
       const ds = def.decorators
@@ -929,9 +1023,13 @@ globalThis.PerchProject = (() => {
       const body = statements.filter(s => s.scope === def && !s.head && !s.decorator).map(s => C.slice(s.from, s.to).trim()).filter(x => x && !/^Q\s*$/.test(x))
       return body.length <= 1 && (!body.length || /^(?:pass|\.\.\.|raise\b)/.test(body[0])) || def.decorators.some(d => /abstract/.test(d))
     }
+    return {t, C, statements, binding, resolve, statementAt, callable, classSig, hidden, abstract, module}
+  }
+
+  function pythonCalls(lines, raw) {
+    const {t, C, statements, resolve, callable, classSig, hidden, abstract} = pyScopes(lines, raw)
     const out = [], rawLines = t.R.split('\n')
     for (const st of statements) {
-      if (st.decorator && false) continue
       const text = C.slice(st.from, st.to)
       for (const m of text.matchAll(/(?<![\w.])((?:[A-Za-z_]\w*\.)?[A-Za-z_]\w*)\s*\(/g)) {
         const chain = m[1], off = st.from + m.index
@@ -975,5 +1073,5 @@ globalThis.PerchProject = (() => {
     return out
   }
 
-  return {summarize, link, langOf, pythonCalls, bindCall}
+  return {summarize, link, langOf, pythonCalls, bindCall, pyScopes}
 })()

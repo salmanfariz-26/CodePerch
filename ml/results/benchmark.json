@@ -13,59 +13,59 @@
  },
  "model": {
   "kind": "mlp",
-  "featureAndScoreMicroseconds": 9.96,
+  "featureAndScoreMicroseconds": 9.853,
   "checksum": true
  },
  "sizeBytes": {
   "model": 3625,
   "pairs": 11678,
-  "engine": 53630,
+  "engine": 53704,
   "structure": 31447,
-  "project": 60502,
+  "project": 66540,
   "acorn": 248507,
   "base": 10670
  },
  "baseRef": "fbf9d89",
  "base": {
-  "processStartMs": 26.64,
-  "coldStartMs": 28.8,
+  "processStartMs": 27.76,
+  "coldStartMs": 29.84,
   "scriptLoadMs": 0.71,
-  "firstFileMs": 1.44,
-  "warmReviewMs": 6.8,
+  "firstFileMs": 1.37,
+  "warmReviewMs": 6.44,
   "incrementalOneFileMs": null,
   "incrementalAnalyzedReused": null,
-  "heapAfterReviewMB": 6.6,
-  "rssMB": 75.6,
+  "heapAfterReviewMB": 6.9,
+  "rssMB": 75.8,
   "notes": 3
  },
  "current": {
-  "processStartMs": 26.38,
-  "coldStartMs": 35.3,
-  "scriptLoadMs": 2.42,
-  "firstFileMs": 6.5,
-  "warmReviewMs": 40.12,
-  "incrementalOneFileMs": 1.36,
+  "processStartMs": 26.62,
+  "coldStartMs": 35.63,
+  "scriptLoadMs": 2.46,
+  "firstFileMs": 6.6,
+  "warmReviewMs": 39.47,
+  "incrementalOneFileMs": 1.93,
   "incrementalAnalyzedReused": [
    1,
    25
   ],
-  "heapAfterReviewMB": 39.2,
-  "rssMB": 149,
+  "heapAfterReviewMB": 28.3,
+  "rssMB": 150.8,
   "notes": 27
  },
  "currentWithParser": {
-  "processStartMs": 29.34,
-  "coldStartMs": 40.29,
-  "scriptLoadMs": 4.66,
-  "firstFileMs": 6.27,
-  "warmReviewMs": 40.39,
-  "incrementalOneFileMs": 1.43,
+  "processStartMs": 27.47,
+  "coldStartMs": 38.42,
+  "scriptLoadMs": 4.58,
+  "firstFileMs": 6.36,
+  "warmReviewMs": 40.36,
+  "incrementalOneFileMs": 1.4,
   "incrementalAnalyzedReused": [
    1,
    25
   ],
-  "heapAfterReviewMB": 29.8,
-  "rssMB": 149.9,
+  "heapAfterReviewMB": 27.7,
+  "rssMB": 152.8,
   "notes": 27
  }
 }

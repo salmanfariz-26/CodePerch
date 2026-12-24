@@ -76,10 +76,10 @@ Script: `ml/.venv/bin/python ml/pipeline/eval_pycalls.py` (results in `ml/result
 
 | | 3.5 | 3.5.1 |
 | --- | --- | --- |
-| Findings | 95 | 26 |
-| Real (Python raises TypeError) | 14 | 26 |
+| Findings | 95 | 33 |
+| Real (Python raises TypeError) | 16 | 33 |
 | False (Python accepts the call) | 11 | 0 |
-| Oracle cannot tie the name to one definition | 70 | 0 |
+| Oracle cannot tie the name to one definition | 68 | 0 |
 
 The 3.5 false findings came from names the old check took for a module-level function: parameters, nested definitions, methods of other classes. The first 3.5.1 run had 19 false findings of its own, all from triple-quoted string arguments that the text cleaner blanks out; the binder now counts them.
 
@@ -87,12 +87,12 @@ The 3.5 false findings came from names the old check took for a module-level fun
 
 | Injected bug | 3.5 | 3.5.1 |
 | --- | --- | --- |
-| Extra positional argument | 216 / 300 (72%) | 288 / 300 (96%) |
-| Last argument removed | 204 / 300 (68%) | 289 / 300 (96%) |
-| Unknown keyword | 0 / 300 | 290 / 300 (97%) |
-| Parameter given twice | 0 / 300 | 293 / 300 (98%) |
+| Extra positional argument | 216 / 300 (72%) | 294 / 300 (98%) |
+| Last argument removed | 204 / 300 (68%) | 295 / 300 (98%) |
+| Unknown keyword | 0 / 300 | 295 / 300 (98%) |
+| Parameter given twice | 0 / 300 | 297 / 300 (99%) |
 
-Misses are mostly calls to placeholder methods (body only `raise` or `pass`), which 3.5.1 skips on purpose because subclasses replace them, and calls in modules that write through `vars()[...]`.
+Misses are mostly calls to placeholder methods (body only `raise` or `pass`), which 3.5.1 skips on purpose because subclasses replace them, and calls in modules that rebind names through `exec` or `globals()`. A first version of the scope filter counted any mention of `sys.modules` or `globals()` as dynamic, which hid real calls in 11% of the cross-file cases (recall fell to 83.7%); only writes count now, and cross-file recall is back to 96.1%.
 
 **Regression cases.** `tests-web/py-calls.json` holds 40 small cases (shadowing, closures, methods, every binding rule). `ml/tests/test_py_calls.py` runs each in CPython and checks that a TypeError happens exactly where the file says; `tests-web/checks.mjs` checks the engine against the same file.
 
@@ -157,7 +157,7 @@ Script: `node ml/benchmark.mjs [--base <git ref>]` (results in `benchmark.json`)
 | Cold start: new process, load scripts, first review | 29 ms | 33 ms | 34 ms | 35 ms | 36 ms |
 | of which script load | 0.6 ms | 1.2 ms | 1.5 ms | 2.1 ms | 2.3 ms |
 | Warm review, 10,498 lines | 6.7 ms | 23 ms | 34 ms | 39 ms | 39 ms |
-| Re-review after one file changed | n/a (always full) | 0.9 ms | 1.5 ms | 1.1 ms | **1.4 ms** (1 analysed, 25 reused) |
+| Re-review after one file changed | n/a (always full) | 0.9 ms | 1.5 ms | 1.1 ms | **1.4 to 1.9 ms** (1 analysed, 25 reused) |
 | Findings on this input | 3 | 20 | 27 | 27 | 27 |
 | Model inference, features + score per pair | | 9.5 µs | 9.6 µs | |
 
@@ -165,7 +165,7 @@ Timings vary by a few milliseconds between runs. The 3.4 structure pass costs ab
 
 Node's own start-up is about 27 ms of each cold start. Heap figures move with garbage collection and are indicative only.
 
-Download size of the review code: v0.2 10.7 KB; 3.3 engine 50.8 KB + pairs 11.2 KB + model 3.6 KB; 3.4 adds structure.js, 31.4 KB; 3.5 adds project.js, 43.6 KB (60.5 KB in 3.5.1 with the scope reader and binder). The JavaScript parser (acorn 8.19.2, 248.5 KB unminified) is loaded only when a `.js`, `.mjs` or `.cjs` file is reviewed.
+Download size of the review code: v0.2 10.7 KB; 3.3 engine 50.8 KB + pairs 11.2 KB + model 3.6 KB; 3.4 adds structure.js, 31.4 KB; 3.5 adds project.js, 43.6 KB (66.5 KB in 3.5.1 with the scope reader, binder and JS shadow ranges). The JavaScript parser (acorn 8.19.2, 248.5 KB unminified) is loaded only when a `.js`, `.mjs` or `.cjs` file is reviewed.
 
 **What changed and why it is still fast.** 3.3 runs many more checks, which is why a full review costs 3.5 times as much. In the app that full cost is paid once: the worker stays alive and keeps a per-file cache keyed by a content hash, so while you edit, only the changed file is analysed again. The Mac app keeps one JavaScriptCore context for the same reason.
 

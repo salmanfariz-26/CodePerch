@@ -89,6 +89,12 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     let calls = report.findings.filter { $0.path == "calls.py" && $0.title.contains("argument") }
     equal(calls.map(\.line), [7])
     equal(calls.first?.title, "Missing argument")
+    // Across files: a parameter that shadows an imported function is not that function.
+    let other = try folder()
+    try write("def send(a, b):\n    return a + b\n", "helper.py", other)
+    try write("from helper import send\n\ndef invoke(send):\n    return send(2)\n\nsend(1)\n", "main.py", other)
+    let linked = try Scanner.scan(other).findings.filter { $0.path == "main.py" && $0.title.contains("argument") }
+    equal(linked.map(\.line), [6])
     let sorts = report.findings.filter { $0.path == "twice.py" && $0.title == "Full sort for one item" }
     equal(sorts.count, 2)
     expect(Set(sorts.map(\.id)).count == 2)

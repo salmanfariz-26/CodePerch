@@ -234,6 +234,47 @@ check('finding identity', () => {
   assert.equal(new Set(all.map(n => n.fingerprint)).size, all.length)
 })
 
+// ---- 3.5.1: names shadowed inside a scope are not the imported function (cross-file)
+check('cross-file scopes', () => {
+  const helper = ['helper.py', 'def send(a, b):\n    return a + b\n\ndef area(width, height):\n    return width * height\n']
+  const at = (main, path = 'main.py') => review([helper, [path, main]].map(([p, text]) => ({path: p, text}))).notes
+    .filter(n => n.path === path && (n.rule === 'cross-file-arg-count' || n.rule === 'ml-argument-order')).map(n => n.line + ' ' + n.title)
+  // The reported case and its variants: valid, nothing reported.
+  assert.deepEqual(at('from helper import send\n\ndef invoke(send):\n    return send(2)\n\nprint(invoke(abs))\n'), [])
+  assert.deepEqual(at('from helper import send as deliver\n\ndef invoke(deliver):\n    return deliver(2)\n'), [])
+  assert.deepEqual(at('import helper as h\n\ndef invoke(h):\n    return h.send(2)\n'), [])
+  assert.deepEqual(at('import helper\n\ndef invoke(helper):\n    return helper.send(2)\n'), [])
+  assert.deepEqual(at('from helper import send\n\ndef invoke():\n    send = abs\n    return send(-2)\n'), [])
+  assert.deepEqual(at('from helper import send\n\nresult = [send(1) for send in [abs]]\nf = lambda send: send(1)\n'), [])
+  assert.deepEqual(at('from helper import area\n\ndef invoke(area, width, height):\n    return area(height, width)\n'), [])
+  // Positive controls: the real call outside the shadowing scope is still found.
+  assert.deepEqual(at('from helper import send\n\ndef invoke(send):\n    return send(2)\n\nsend(1)\n'), ['6 Missing argument'])
+  assert.deepEqual(at('from helper import send as deliver\n\ndef invoke(deliver):\n    return deliver(2)\n\ndeliver(1, 2, 3)\n'), ['6 Too many arguments'])
+  assert.deepEqual(at('import helper as h\n\ndef invoke(h):\n    return h.send(2)\n\nh.send(1)\n'), ['6 Missing argument'])
+  assert.deepEqual(at('from helper import area\n\ndef invoke(area, width, height):\n    return area(height, width)\n\ndef other(width, height):\n    return area(height, width)\n'), ['7 Arguments may be reversed'])
+  assert.deepEqual(at('def run():\n    from helper import send\n    return send(1)\n'), ['3 Missing argument'])
+  // global rebinding makes the module-level name uncertain
+  assert.deepEqual(at('from helper import send\n\ndef swap():\n    global send\n    send = abs\n\nsend(1)\n'), [])
+  // JavaScript and TypeScript: parameters, arrows, methods, catch and block declarations shadow imports.
+  const math = ['src/math.ts', 'export function area(width: number, height: number) { return width * height }\n']
+  const js = main => review([math, ['src/main.ts', main]].map(([p, text]) => ({path: p, text}))).notes.filter(n => n.path === 'src/main.ts' && n.ml).map(n => n.line)
+  assert.deepEqual(js("import {area} from './math'\nfunction invoke(area, width, height) {\n  return area(height, width)\n}\n"), [])
+  assert.deepEqual(js("import {area} from './math'\nfunction invoke(area: (a: number, b: number) => number, width: number, height: number): number {\n  return area(height, width)\n}\n"), [])
+  assert.deepEqual(js("import {area} from './math'\nconst invoke = (area, width, height) => area(height, width)\nconst f = area => area(height, width)\n"), [])
+  assert.deepEqual(js("import {area} from './math'\nclass A {\n  run(area, width, height) {\n    return area(height, width)\n  }\n}\n"), [])
+  assert.deepEqual(js("import {area} from './math'\nfunction f(o, width, height) {\n  const {area} = o\n  return area(height, width)\n}\n"), [])
+  assert.deepEqual(js("import {area} from './math'\nfunction invoke(width, height) {\n  return area(height, width)\n}\nconst g = (x) => area(height, width)\n"), [3, 5])
+})
+
+check('session cache clearing', () => {
+  const s = PerchEngine.session(), files = [{path: 'a.py', text: 'def f(xs):\n    return sorted(xs)[0]\n'}, {path: 'b.py', text: 'x = 1\n'}]
+  s.review(files)
+  assert.deepEqual(s.sizes(), {cache: 2, split: 1})
+  s.clear()
+  assert.deepEqual(s.sizes(), {cache: 0, split: 0})
+  assert.equal(s.review(files).analyzed, 2)
+})
+
 // ---- across files: imports, calls into other files, cycles (docs/project.js)
 check('cross-file', () => {
   const run = files => review(files.map(([path, text]) => ({path, text}))).notes

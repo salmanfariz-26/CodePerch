@@ -701,7 +701,7 @@ globalThis.PerchEngine = (() => {
       })
       return {notes, limited, analyzed, reused, project}
     }
-    return {review, clear: () => cache.clear()}
+    return {review, clear: () => { cache.clear(); split.clear() }, sizes: () => ({cache: cache.size, split: split.size})}
   }
 
   const shared = session()

@@ -144,15 +144,22 @@ class Index:
             self._bind(scope, node.name, node)
         elif isinstance(node, ast.MatchMapping) and node.rest:
             self._bind(scope, node.rest, node)
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("exec", "globals"):
+        # Only writes can rebind module names: exec, stores into globals()/vars()/locals(),
+        # globals().update(), setattr on a module. Reads of globals() or sys.modules cannot.
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "exec"
+              and (len(node.args) < 2 or any(w in ast.unparse(node.args[1]) for w in ("globals(", "locals(", "vars(", "__dict__")))):
             self.dynamic = True
         elif (isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store) and isinstance(node.value, ast.Call)
-              and isinstance(node.value.func, ast.Name) and node.value.func.id in ("vars", "locals")):
+              and isinstance(node.value.func, ast.Name) and node.value.func.id in ("vars", "locals", "globals")):
+            self.dynamic = True
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("update", "setdefault")
+              and isinstance(node.func.value, ast.Call) and isinstance(node.func.value.func, ast.Name) and node.func.value.func.id == "globals"):
+            self.dynamic = True
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "setattr" and node.args
+              and "sys.modules" in ast.unparse(node.args[0])):
             self.dynamic = True
         elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store) and isinstance(node.value, ast.Name) and node.value.id == "self":
             self.self_attrs.add(node.attr)
-        elif isinstance(node, ast.Attribute) and node.attr in ("__dict__",) or (isinstance(node, ast.Attribute) and node.attr == "modules" and isinstance(node.value, ast.Name) and node.value.id == "sys"):
-            self.dynamic = True
         self._visit_body(node, scope)
 
     def _visit_target(self, target, scope):

@@ -2,13 +2,19 @@
 
 ## 3.5.1
 
-Fixes for three reported bugs. Each has a regression test that failed before the fix.
+Fixes for four reported bugs. Each has a regression test that failed before the fix.
 
 ### Python calls follow Python's scope rules
 
 - A call is checked only when the name provably refers to one definition. Parameters, local variables, loop, `with` and `except` targets, imports, lambdas, comprehensions, `global` and `nonlocal`, and names assigned or defined twice all hide or replace a function, as they do in Python. Class bodies are not visible from methods. `def invoke(send): return send(2)` no longer reports a missing argument for an unrelated module-level `send`.
 - Nested functions and closures are now checked, and so are `self.method(...)` calls inside the same class (rated *likely*, since a subclass may override the method), plus `@staticmethod` and `@classmethod`. Methods whose body is only `pass`, `...` or a `raise` are placeholders and are skipped. Calls inside `pytest.raises(TypeError)` blocks, decorated functions and modules that use `exec`, `globals()` or star imports are left alone.
 - Class constructors are checked against `__init__`, including inherited ones from classes in the same file (rated *likely*).
+
+### Calls into other files follow the same scope rules
+
+- A call through an imported name is checked only where that name still means the import. `from helper import send` followed by `def invoke(send): return send(2)` no longer reports a missing argument; the same holds for `import helper as h` with a parameter called `h`, aliases (`import send as deliver`), local assignments, comprehension and lambda variables, and `global` rebinding. A wrong call to the import outside that scope is still found. The swapped-argument model runs only on calls resolved this way.
+- JavaScript and TypeScript get the same rule for the model: parameters of functions, methods and arrows, `catch` variables and block declarations (destructuring included) hide an imported name.
+- Only writes can now make a module "dynamic": `exec` without its own namespace, assignments into `globals()`, `vars()` or `locals()`, `globals().update`, `setattr` on a module, star imports. Reading `globals()` or `sys.modules` no longer hides every module-level name.
 
 ### Python argument binding
 
@@ -22,9 +28,10 @@ Fixes for three reported bugs. Each has a regression test that failed before the
 
 ### Measured
 
-- On 2.73 million lines of real Python (5,721 files), every in-file argument finding was checked by an independent oracle built on Python's `ast` and `inspect.Signature.bind`: 26 findings, all real TypeErrors. 3.5 reported 95 on the same code, of which 11 were false and 70 could not be tied to one definition.
-- Recall on 1,200 bugs injected into real calls, each confirmed by the oracle: 96 to 98% per kind (3.5: 0 to 72%).
-- Review speed is unchanged (39 ms for 10,500 lines); re-review after one edit 1.4 ms (1.1 ms in 3.5).
+- On 2.73 million lines of real Python (5,721 files), every in-file argument finding was checked by an independent oracle built on Python's `ast` and `inspect.Signature.bind`: 33 findings, all real TypeErrors. 3.5 reported 95 on the same code, of which 11 were false and 68 could not be tied to one definition.
+- Recall on 1,200 bugs injected into real calls, each confirmed by the oracle: 98 to 99% per kind (3.5: 0 to 72%).
+- Calls into other files: recall on injected extra arguments stays at 347 of 361 (96.1%), and no argument finding is raised on the unchanged projects.
+- Review speed is unchanged (39 ms for 10,500 lines); re-review after one edit 1.4 to 1.9 ms (1.1 ms in 3.5). `session.clear()` now empties both of the session's caches.
 
 ### Also fixed
 

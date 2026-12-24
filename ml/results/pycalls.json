@@ -3,39 +3,39 @@
  "lines": 2729256,
  "findings": {
   "current": {
-   "total": 26,
-   "confirmed real": 15,
-   "likely real": 11
+   "total": 33,
+   "confirmed real": 21,
+   "likely real": 12
   },
   "main": {
    "total": 95,
    "confirmed false": 11,
-   "confirmed real": 14,
-   "confirmed unresolved": 4,
+   "confirmed real": 16,
+   "confirmed unresolved": 2,
    "likely unresolved": 66
   }
  },
  "recall": {
   "current": {
    "argument twice": {
-    "found": 293,
+    "found": 297,
     "of": 300,
-    "recall": 0.977
+    "recall": 0.99
    },
    "extra argument": {
-    "found": 288,
+    "found": 294,
     "of": 300,
-    "recall": 0.96
+    "recall": 0.98
    },
    "missing argument": {
-    "found": 289,
+    "found": 295,
     "of": 300,
-    "recall": 0.963
+    "recall": 0.983
    },
    "unknown keyword": {
-    "found": 290,
+    "found": 295,
     "of": 300,
-    "recall": 0.967
+    "recall": 0.983
    }
   },
   "main": {
@@ -45,14 +45,14 @@
     "recall": 0.0
    },
    "extra argument": {
-    "found": 216,
+    "found": 213,
     "of": 300,
-    "recall": 0.72
+    "recall": 0.71
    },
    "missing argument": {
-    "found": 204,
+    "found": 209,
     "of": 300,
-    "recall": 0.68
+    "recall": 0.697
    },
    "unknown keyword": {
     "found": 0,
