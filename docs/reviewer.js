@@ -14,5 +14,6 @@ self.onmessage = ({data}) => {
     try { importScripts('vendor/acorn.js'); parser = true } catch { parser = 'unavailable' }
   }
   const result = session.review(data.sources)
-  self.postMessage({...result, id: data.id, parser: parser === true, elapsed: performance.now() - start})
+  // tree: whether @babel/parser loaded. Without it, TypeScript syntax and the checks on the syntax tree are skipped.
+  self.postMessage({...result, id: data.id, parser: parser === true, tree: tree === true, elapsed: performance.now() - start})
 }

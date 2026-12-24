@@ -1057,14 +1057,17 @@ globalThis.PerchSemantic = (() => {
       const isMember = (p.type === 'MemberExpression' && p.object === node && !p.optional) || (p.type === 'CallExpression' && p.callee === node)
       const equality = p.type === 'BinaryExpression' && /^(===|!==|==|!=)$/.test(p.operator)
       if (v.k === 'promise' && v.origin) {
-        const literalCompare = equality && literalNode(p.left === node ? p.right : p.left) && !nilNode(p.left === node ? p.right : p.left)
+        const other = p.left === node ? p.right : p.left
+        // A known Promise never equals a plain value, and is never null or undefined.
+        const nilCompare = equality && nilNode(other)
+        const literalCompare = equality && (literalNode(other) || nilCompare)
         // promise.status = 'pending' and later reads of such fields are the thenable pattern (React and others).
         const write = how === 'member' && (() => { const up = parents.get(p); return up && ((up.type === 'AssignmentExpression' && up.left === p) || (up.type === 'UpdateExpression')) })()
         const decorated = how === 'member' && (/^(new Promise|Promise\.)/.test(v.origin.name) || (() => { const d = tree.refOf.get(id).decl; return d && d.refs.some(r => { const [mp] = parentOf(r.node); const up = mp && parents.get(mp); return mp && mp.type === 'MemberExpression' && up && up.type === 'AssignmentExpression' && up.left === mp }) })())
         if ((how === 'condition' || (how === 'member' && !write && !decorated) || literalCompare) && once('promise-misuse', line)) {
           const from = /^(new Promise|fetch|Promise\.)/.test(v.origin.name) || /\.(then|catch|finally)$/.test(v.origin.name) ? ', which is a Promise' : v.origin.async ? ', and ' + v.origin.name + ' is async (line ' + (v.origin.line + 1) + '), so ' + id.name + ' is a Promise' : ', and ' + v.origin.name + ' returns a Promise (line ' + (v.origin.line + 1) + ')'
           add(line, 'Bug risk', 'high', 'likely', how === 'member' ? 'Property read from a Promise' : 'Promise used as a condition',
-            id.name + ' holds the result of ' + (v.origin.name === 'new Promise' ? 'new Promise()' : v.origin.name + '()') + from + (how === 'member' ? ', not the value it resolves to.' : literalCompare ? ', which never equals a plain value.' : ', which is always truthy.'),
+            id.name + ' holds the result of ' + (v.origin.name === 'new Promise' ? 'new Promise()' : v.origin.name + '()') + from + (how === 'member' ? ', not the value it resolves to.' : nilCompare ? ', which is never null or undefined.' : literalCompare ? ', which never equals a plain value.' : ', which is always truthy.'),
             how === 'member' ? 'The property is undefined, so the code after it works with the wrong value.' : 'The check always gives the same answer, whatever the function decides.',
             'Await the call where ' + id.name + ' is set (inside an async function), or use .then().', '', 'promise-misuse')
         }
@@ -1245,8 +1248,17 @@ globalThis.PerchSemantic = (() => {
       }
       // mid = lo + hi / 2: division binds first.
       if ((n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && n.init) || (n.type === 'AssignmentExpression' && n.operator === '=' && n.left.type === 'Identifier')) {
-        const name = n.type === 'VariableDeclarator' ? n.id.name : n.left.name, e = n.type === 'VariableDeclarator' ? n.init : n.right
-        if (/mid|middle|avg|average|center|centre|half/i.test(name) && e.type === 'BinaryExpression' && e.operator === '+' && !(e.extra && e.extra.parenthesized)) {
+        const name = n.type === 'VariableDeclarator' ? n.id.name : n.left.name
+        let e = unwrap(n.type === 'VariableDeclarator' ? n.init : n.right)
+        // Math.floor(lo + hi / 2), (lo + hi / 2) | 0 and similar roundings
+        let rounded = false
+        for (let k = 0; k < 2 && e; k++) {
+          const rnd = ['floor', 'round', 'trunc', 'ceil'].map(f => mathCall(e, f)).find(Boolean)
+          if (rnd && rnd.arguments.length === 1) { e = unwrap(rnd.arguments[0]); rounded = true }
+          else if (e.type === 'BinaryExpression' && (e.operator === '|' || e.operator === '>>') && num(e.right) === 0) { e = unwrap(e.left); rounded = true }
+        }
+        // Parentheses around the whole sum only matter when nothing else wraps it: (lo + hi / 2) | 0 is still wrong.
+        if (e && /mid|middle|avg|average|center|centre|half/i.test(name) && e.type === 'BinaryExpression' && e.operator === '+' && (rounded || !(e.extra && e.extra.parenthesized))) {
           const r = e.right
           if (r.type === 'BinaryExpression' && r.operator === '/' && num(r.right) === 2 && !(r.extra && r.extra.parenthesized) && plain(r.left) && plain(e.left))
             report(n, 'Logic', 'high', 'likely', 'Average without parentheses', src(e) + ' divides only ' + src(r.left) + ' by 2, because / runs before +.',
@@ -1268,6 +1280,16 @@ globalThis.PerchSemantic = (() => {
   }
   function methodOf(body, name) {
     const ms = body.body.filter(m => (m.type === 'ClassMethod' || m.type === 'TSDeclareMethod') && !m.computed && m.key && (m.key.name || m.key.value) === name)
+    // A field holding a function (load = async () => ...), when nothing in the class assigns this.load again.
+    if (!ms.length) {
+      const fs = body.body.filter(m => m.type === 'ClassProperty' && !m.computed && !m.static && m.key && (m.key.name || m.key.value) === name)
+      if (fs.length !== 1 || !fs[0].value || !/^(ArrowFunctionExpression|FunctionExpression)$/.test(fs[0].value.type)) return null
+      let reassigned = false
+      ;(function w(x) { if (reassigned || !x || typeof x.type !== 'string') return
+        if (x.type === 'AssignmentExpression' && x.left.type === 'MemberExpression' && x.left.object.type === 'ThisExpression' && !x.left.computed && x.left.property.name === name) reassigned = true
+        for (const [, c] of children(x)) w(c) })(body)
+      return reassigned ? null : fs[0].value
+    }
     // Overloads, getters or abstract members: unclear, skip.
     if (ms.length !== 1 || ms[0].type !== 'ClassMethod' || ms[0].kind !== 'method' || ms[0].abstract) return null
     return ms[0]

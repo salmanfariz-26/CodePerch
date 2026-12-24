@@ -287,8 +287,10 @@ function analyze(input,skipped=0,partial=false){
     const count=[...files.values()].reduce((sum,l)=>sum+l.length,0)
     $('metrics').textContent=[input.length+(input.length===1?' file':' files'),count.toLocaleString()+' lines',
       (data.elapsed<1?'<1':Math.round(data.elapsed))+' ms analysis',data.project&&data.project.resolved?data.project.resolved.toLocaleString()+(data.project.resolved===1?' import':' imports')+' linked':'',data.reused?data.reused+' unchanged':'',skipped?skipped+' skipped':''].filter(Boolean).join('  ·  ')
+    const scripts=input.some(s=>/\.(?:[mc]?js|jsx|tsx?)$/i.test(s.path))
     notice(partial||data.limited?'Partial review. A scan limit was reached. Choose a smaller folder.':
-      !input.length?'No supported source files could be read. See How it works for limits and exclusions.':'')
+      !input.length?'No supported source files could be read. See How it works for limits and exclusions.':
+      scripts&&!data.tree?'The JavaScript and TypeScript parser didn\'t load, so syntax errors and code-flow checks were skipped for those files. Reload the page to try again.':'')
     render()
   }
   worker.postMessage({id,sources:input})

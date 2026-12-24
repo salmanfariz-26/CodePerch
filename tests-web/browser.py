@@ -183,6 +183,18 @@ with sync_playwright() as p:
     page.click("#clear")
     assert page.locator(".note").count()==0
     assert not errors, errors
+    # 3.8.1: when the syntax-tree parser can't load, the review still runs and says what was skipped.
+    blocked = browser.new_page(viewport={"width":1320,"height":930})
+    blocked.route("**/vendor/babel-parser.js", lambda route: route.abort())
+    blocked.goto(url)
+    blocked.click("#paste")
+    blocked.select_option("#language", value="jsx")
+    blocked.fill("#code", "export function f(x) {\n  return x === NaN\n}\n")
+    blocked.click("#run")
+    blocked.wait_for_selector(".note")
+    assert blocked.locator(".note", has_text="Comparison with NaN").count()==1
+    assert "parser didn't load" in blocked.inner_text("#notice")
+    assert not page.is_visible("#notice") or "parser" not in page.inner_text("#notice")
     browser.close()
-    print("Demo, filters, ideas, dismissal, feedback, explanations, workspace identity, TypeScript syntax and control flow, persistence, paste, syntax errors, narrow screen, file selection and clear passed.")
+    print("Demo, filters, ideas, dismissal, feedback, explanations, workspace identity, TypeScript syntax and control flow, persistence, paste, syntax errors, narrow screen, file selection, clear and a parser that fails to load passed.")
 server.shutdown()

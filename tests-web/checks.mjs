@@ -632,6 +632,21 @@ check('loop boundaries, built-ins and loop headers (3.8.1)', () => {
   assert.equal(titled('a.py', 'def f(xs):\n    for i in range(len(xs) + 1):\n        print(xs[i])\n', 'Range may run past the end'), 1)
   assert.equal(titled('a.py', 'from mylib import len\ndef f(xs):\n    for i in range(len(xs) + 1):\n        print(xs[i])\n', 'Range may run past the end'), 0)
   assert.equal(titled('a.py', 'def f(d):\n    for k in d.keys():\n        print(k)\n', 'Unnecessary .keys()'), 1)
+  // Found in the 3.8.1 audit.
+  const rules = (files) => [...new Set(review(files).notes.map(n => n.rule))]
+  assert.ok(rules([{path: 'a.ts', text: 'async function load() { return 1 }\nexport function f() {\n  const p = load()\n  return p === undefined\n}\n'}]).includes('promise-misuse'), 'a Promise is never undefined')
+  assert.ok(rules([{path: 'a.ts', text: 'export function f(l: number, h: number) {\n  const mid = Math.floor(l + h / 2)\n  return mid\n}\n'}]).includes('operator-precedence'))
+  assert.ok(rules([{path: 'a.ts', text: 'export function f(l: number, h: number) {\n  const mid = (l + h / 2) | 0\n  return mid\n}\n'}]).includes('operator-precedence'))
+  assert.ok(!rules([{path: 'a.ts', text: 'export function f(l: number, h: number) {\n  const mid = ((l + h) / 2) | 0\n  return mid\n}\n'}]).includes('operator-precedence'))
+  assert.ok(rules([{path: 'a.ts', text: 'export class A {\n  load = async () => 1\n  run() {\n    if (this.load()) return 1\n    return 0\n  }\n}\n'}]).includes('promise-misuse'), 'an async arrow in a class field')
+  assert.ok(!rules([{path: 'a.ts', text: 'export class A {\n  load = async () => 1\n  constructor() { this.load = () => Promise.resolve(2) }\n  run() {\n    if (this.load()) return 1\n    return 0\n  }\n}\n'}]).includes('promise-misuse'), 'reassigned in the class')
+  // Stored feedback of the wrong shape is ignored entry by entry instead of breaking ranking.
+  for (const bad of [{version: 2, votes: 5, hiddenRules: [1]}, {version: 2, votes: {a: {v: 'helpful', r: 'r', at: 'x'}}, hiddenRules: {p: 5}}, {version: 2, votes: {}, hiddenRules: {p: {r: 1}}}]) {
+    const raw = JSON.stringify(bad)
+    assert.ok(Number.isFinite(PerchFeedback.score(raw, {rule: 'r', kind: 'Logic'})))
+    assert.equal(PerchFeedback.apply(raw, [{rule: 'r', kind: 'Logic', severity: 'low', certainty: 'possible'}], 'p').notes.length, 1)
+  }
+  assert.equal(PerchFeedback.apply(JSON.stringify({version: 2, votes: {}, hiddenRules: {p: ['r', 7]}}), [{rule: 'r', kind: 'Logic', severity: 'low', certainty: 'possible'}], 'p').hidden.length, 1)
 })
 check('robust on hostile input', () => {
   const long = 'x = ' + ' '.repeat(15000) + '\n' + 'y'.repeat(1700) + '(\n'

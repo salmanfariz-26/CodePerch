@@ -28,10 +28,24 @@ globalThis.PerchFeedback = (() => {
   const SESSION = 'session:'
 
   const empty = () => ({version: VERSION, hiddenRules: {}, votes: {}, updated: 0})
+  // Storage can hold anything (an edited value, another version's shape): keep only well-formed entries,
+  // so one bad value can't break ranking or make scores NaN.
+  function clean(s) {
+    const out = empty()
+    if (s.votes && typeof s.votes === 'object' && !Array.isArray(s.votes))
+      for (const [id, v] of Object.entries(s.votes))
+        if (v && typeof v === 'object' && VERDICTS[v.v] !== undefined && typeof v.r === 'string' && Number.isFinite(v.at))
+          out.votes[id] = {v: v.v, at: v.at, r: v.r, k: typeof v.k === 'string' ? v.k : null, x: v.x === true}
+    if (s.hiddenRules && typeof s.hiddenRules === 'object' && !Array.isArray(s.hiddenRules))
+      for (const [project, rules] of Object.entries(s.hiddenRules))
+        if (Array.isArray(rules)) { const list = rules.filter(r => typeof r === 'string'); if (list.length) out.hiddenRules[project] = list }
+    out.updated = Number.isFinite(s.updated) ? s.updated : 0
+    return out
+  }
   function load(json) {
     try {
       const s = typeof json === 'string' ? JSON.parse(json) : json
-      if (s && s.version === VERSION) return {...empty(), ...s, hiddenRules: {...s.hiddenRules}, votes: {...s.votes}}
+      if (s && s.version === VERSION) return clean(s)
       // 3.6 drafts kept running totals; their votes are kept, counting only for rules that had learned.
       if (s && s.version === 1 && s.votes) {
         const votes = {}
