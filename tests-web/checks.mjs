@@ -593,6 +593,46 @@ check('one parser and path aliases (3.7.1)', () => {
   assert.deepEqual(got('export function f(total: number) {\n  let count = 0\n  return total / count\n}\n'), ['divide-by-zero:3'])
   assert.deepEqual(got('export function f(x: number, xs: number[]) {\n  if (x === 0) return 1 / x < 0\n  let n = 0\n  for (const v of xs) n += v\n  return 10 / n\n}\n'), [], 'x === 0 may be -0, and n changes in the loop')
 })
+check('loop boundaries, built-ins and loop headers (3.8.1)', () => {
+  const W = b => 'export function f(a: number[]) {\n  let sum = 0\n' + b + '\n  return sum\n}\n'
+  const past = text => review([{path: 'a.ts', text}]).notes.filter(n => n.rule === 'index-past-end').map(n => n.line)
+  // Reported (at the loop): the first pass reads a[a.length], whatever the form of the condition or update.
+  for (const body of ['  for (let i = a.length; i > 0; --i) {\n    sum += a[i];\n  }', '  for (let i = a.length; i >= 0; i--) sum += a[i]',
+    '  for (let i = a.length; 0 <= i; i -= 1) sum += a[i]', '  for (let i = a.length; i > -1; i = i - 1) sum += a[i]', '  for (let i = a.length; i >= 1; i--) sum += a[i]',
+    '  for (let i = a.length; i; i--) sum += a[i]', '  for (let i = a.length; i >= 0; i--) {\n    if (i === 3) continue\n    sum += a[i]\n  }'])
+    assert.deepEqual(past(W(body)), [3], body)
+  assert.deepEqual(past(W('  let i\n  for (i = a.length; i > 0; i--) sum += a[i]')), [4])
+  // Not reported: guards, exits, changes to the index before the read, other starts and forms.
+  for (const body of ['  for (let i = a.length; i >= 0; --i) {\n    if (i === a.length) continue;\n    sum += a[i];\n  }',
+    '  for (let i = a.length - 1; i >= 0; i--) sum += a[i]', '  for (let i = a.length; i > 0; i--) sum += a[i - 1]', '  for (let i = a.length; i--;) sum += a[i]',
+    '  for (let i = a.length; i >= 0; i--) {\n    if (i < a.length) sum += a[i]\n  }', '  for (let i = a.length; i >= 0; i--) {\n    if (i >= a.length) break\n    sum += a[i]\n  }',
+    '  for (let i = a.length; i >= 0; i--) {\n    if (i === a.length) { continue }\n    else sum += a[i]\n  }', '  for (let i = a.length; i >= 0; i--) {\n    i--\n    sum += a[i]\n  }',
+    '  for (let i = a.length; i >= 0; i--) {\n    sum += i < a.length ? a[i] : 0\n  }', '  for (let i = a.length; i >= 0; i--) {\n    sum += (i !== a.length && a[i]) || 0\n  }',
+    '  for (let i = a.length; i >= 0; i--) {\n    if (i == a.length) return sum\n    sum += a[i]\n  }', '  for (let i = a.length; i >= 0; i--) {\n    if (!(i < a.length)) continue\n    sum += a[i]\n  }',
+    '  for (let i = a.length; i < 10; i--) sum += a[i]', '  for (let i = a.length; i >= 0; i--) a[i] = 0'])
+    assert.deepEqual(past(W(body)), [], body)
+  // Built-ins only count when nothing in scope declares the name.
+  const math = text => review([{path: 'b.ts', text}]).notes.filter(n => /math-single|clamp/.test(n.rule)).length
+  assert.equal(math('const Math = {\n  max: (s: string) => s.length\n};\nexport const n = Math.max("hello");\n'), 0)
+  assert.equal(math('export function f(Math: any, x: number) { return Math.min(Math.max(x, 100), 0) }\n'), 0)
+  assert.equal(math('export const n = (x: number) => Math.max(x);\n'), 1)
+  assert.equal(math('export function f(x: number) { return Math.min(Math.max(x, 100), 0) }\n'), 1)
+  const titled = (path, text, title) => review([{path, text}]).notes.filter(n => n.title === title).length
+  assert.equal(titled('a.js', 'export const bad = x => x === NaN\n', 'Comparison with NaN'), 1)
+  assert.equal(titled('a.js', 'function f(x) { const NaN = 0; return x === NaN }\nexport { f }\n', 'Comparison with NaN'), 0)
+  assert.equal(titled('a.js', "export const n = ['1'].map(parseInt)\n", 'parseInt receives the index as radix'), 1)
+  assert.equal(titled('a.js', "import { parseInt } from './num'\nexport const n = ['1'].map(parseInt)\n", 'parseInt receives the index as radix'), 0)
+  assert.equal(titled('a.js', 'export const g = new Array(3).fill([])\n', 'Every slot shares one object'), 1)
+  assert.equal(titled('a.js', 'class Array { fill(x) { return x } }\nexport const g = new Array(3).fill([])\n', 'Every slot shares one object'), 0)
+  assert.equal(titled('a.py', 'def f(xs):\n    return sorted(xs)[0]\n', 'Full sort for one item'), 1)
+  assert.equal(titled('a.py', 'def sorted(xs):\n    return xs\n\ndef f(xs):\n    return sorted(xs)[0]\n', 'Full sort for one item'), 0)
+  // Loop header lines are checked like any other line.
+  assert.equal(titled('a.js', 'export function f(a) {\n  let s = 0\n  for (let i = 0; i <= a.length; i++) {\n    s += a[i]\n  }\n  return s\n}\n', 'Loop runs one step too far'), 1)
+  assert.equal(titled('a.js', 'export function f(p) {\n  let c = 0\n  for (let i = 0; i <= p.length; ++i) {\n    if (i < p.length) c = p.charCodeAt(i)\n    else break\n  }\n  return c\n}\n', 'Loop runs one step too far'), 0, 'i === length used as an end marker')
+  assert.equal(titled('a.py', 'def f(xs):\n    for i in range(len(xs) + 1):\n        print(xs[i])\n', 'Range may run past the end'), 1)
+  assert.equal(titled('a.py', 'from mylib import len\ndef f(xs):\n    for i in range(len(xs) + 1):\n        print(xs[i])\n', 'Range may run past the end'), 0)
+  assert.equal(titled('a.py', 'def f(d):\n    for k in d.keys():\n        print(k)\n', 'Unnecessary .keys()'), 1)
+})
 check('robust on hostile input', () => {
   const long = 'x = ' + ' '.repeat(15000) + '\n' + 'y'.repeat(1700) + '(\n'
   const t = performance.now(); findings('a.py', long); findings('a.js', long); assert.ok(performance.now() - t < 500)

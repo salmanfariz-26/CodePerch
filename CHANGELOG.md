@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.8.1 (stabilization)
+
+- **Reverse loops read the control flow.** "Loop starts one past the end" now looks at the loop's real start, condition and update, and at what lies between the body start and the read of `a[i]`. It is no longer reported when an `if (i === a.length) continue`, `break`, `return`, an enclosing `if (i < a.length)`, `&&`, `?:` or a change to `i` comes first. It is now reported for `i > 0`, `i >= 1`, `0 <= i`, `i > -1` and a bare `i`, and for `--i`, `i -= 1` and `i = i - 1`. Until now `for (let i = a.length; i > 0; --i) sum += a[i]` was missed.
+- **Built-ins are checked for shadowing.** `const Math = {max: ...}; Math.max("hello")` is no longer treated as the real `Math`. Checks on the syntax tree use scope resolution (`Promise`, `fetch` and `undefined` already did; `Math` didn't). Line rules about `NaN`, `parseInt`, `Array`, and Python's `sorted`, `range` and `len` step aside when the file defines or imports that name.
+- **Loop header lines are checked.** A line that opens a loop (`for ... {` in JavaScript, `for ...:` in Python) used to skip every line rule, which hid `for (let i = 0; i <= a.length; i++) {`, `for i in range(len(x) + 1):` and `for k in d.keys():`. On 4,263 real files this adds 68 `.keys()` cleanups and 7 `range(len(x) + 1)` findings. "Loop runs one step too far" now skips loops whose body compares the index with the length first, as path parsers do.
+
 ## Continuous integration
 
 - GitHub Actions runs the engine checks, the swapped-argument regression set (`ml/evaluate.mjs --check`, new), the Python tests with model parity, the browser test in Chromium, and the Swift build and checks on macOS, on every pull request and push to main.

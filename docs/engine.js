@@ -264,6 +264,19 @@ globalThis.PerchEngine = (() => {
     const lines = clean(raw, py)
     const notes = []
     const counts = new Map()
+    // Names this file defines for itself. A rule about a built-in (NaN, parseInt, Array, sorted, range,
+    // len) steps aside when the file declares its own: const Math = {...} is not Math.
+    let declared = null
+    const own = name => {
+      if (!declared) {
+        declared = new Set()
+        const all = lines.join('\n')
+        const re = py ? /^[ \t]*(?:def|class)\s+([A-Za-z_]\w*)|^[ \t]*([A-Za-z_]\w*)\s*(?::[^=\n]*)?=(?!=)|\bimport\s+[\w.]+\s+as\s+(\w+)|^[ \t]*from\s+\S+\s+import\s+([^\n#]+)/gm
+          : /\b(?:const|let|var|function\*?|class)\s+([A-Za-z_$][\w$]*)|\bimport\s+([A-Za-z_$][\w$]*)|\bimport\s*\{([^}]*)\}|\bas\s+([A-Za-z_$][\w$]*)/g
+        for (const m of all.matchAll(re)) for (const g of m.slice(1)) if (g) for (const part of g.split(',')) { const w = part.trim().split(/\s+as\s+|\s+/).pop().replace(/[()]/g, ''); if (w) declared.add(w) }
+      }
+      return declared.has(name)
+    }
     function add(i, kind, severity, certainty, title, reason, why, action, suggestion = '', rule = title) {
       if (notes.length >= 40) return
       const per = (counts.get(rule) || 0) + 1
@@ -335,15 +348,18 @@ globalThis.PerchEngine = (() => {
       if (!l) continue
       const next = (lines[i + 1] || '').trim()
       const indent = lines[i].match(/^\s*/)[0].length
-      // loop tracking
+      // loop tracking. A loop's header line belongs to the code around the loop, and is still checked
+      // (until 3.8.1 it was skipped, which hid range(len(x) + 1) and i <= a.length in braced headers).
+      let opensLoop = false
       if (py) {
         while (loopStack.length && indent <= loopStack[loopStack.length - 1]) loopStack.pop()
-        if (/^(?:async\s+)?(?:for|while)\b.*:\s*$/.test(l)) { loopStack.push(indent); continue }
+        opensLoop = /^(?:async\s+)?(?:for|while)\b.*:\s*$/.test(l)
       } else if (js) {
-        if (/^(?:for|while)\s*\(|\.forEach\(/.test(l) && l.endsWith('{')) { loopStack.push(indent); continue }
+        opensLoop = /^(?:for|while)\s*\(|\.forEach\(/.test(l) && l.endsWith('{')
         if (loopStack.length && /^}/.test(l) && indent <= loopStack[loopStack.length - 1]) { loopStack.pop(); continue }
       }
       const inLoop = loopStack.length > 0
+      if (opensLoop) loopStack.push(indent)
 
       // ---------------- correctness
       if ((js || ['swift', 'java', 'kt', 'cs'].includes(ext)) && /\bcatch\b/.test(l) && /\bcatch\s*(?:\([^)]*\)\s*)?\{\s*\}/.test(l + ' ' + next))
@@ -370,7 +386,7 @@ globalThis.PerchEngine = (() => {
           add(i, 'Logic', 'medium', 'likely', 'Value compared with itself', m[1] + ' ' + m[2] + ' ' + m[3] + ' compares a value with itself.',
             'The result is always the same (except for NaN), so the check does nothing useful.', 'Compare against the value you meant, for example a different variable or field.')
       }
-      if (js && /[!=]==?\s*NaN\b|\bNaN\s*[!=]==?/.test(l))
+      if (js && /[!=]==?\s*NaN\b|\bNaN\s*[!=]==?/.test(l) && !own('NaN'))
         add(i, 'Logic', 'high', 'confirmed', 'Comparison with NaN', 'NaN is not equal to anything, including itself.',
           'This comparison is always false (or always true with !==).', 'Use Number.isNaN(value).', l.replace(/([\w$.]+)\s*===?\s*NaN|NaN\s*===?\s*([\w$.]+)/, (s, a, b) => 'Number.isNaN(' + (a || b) + ')'))
       if (py && /\bis\s+(?:not\s+)?(?:-?\d|Q)/.test(l))
@@ -379,19 +395,25 @@ globalThis.PerchEngine = (() => {
       if (py && /[!=]=\s*None\b/.test(l))
         add(i, 'Cleanup', 'low', 'likely', 'Compare None with is', '== None can be overridden by a class and is slower to read.',
           'Objects with a custom __eq__ can make == None return the wrong answer.', 'Use is None or is not None.', l.replace(/!=\s*None/, 'is not None').replace(/==\s*None/, 'is None'))
-      if (js && /\bfor\s*\(\s*(?:let|var)?\s*(\w+)\s*=\s*0\s*;\s*\1\s*<=\s*([\w$.]+)\.length\s*;/.test(l))
+      const pastEnd = js && l.match(/\bfor\s*\(\s*(?:let|var)?\s*(\w+)\s*=\s*0\s*;\s*\1\s*<=\s*([\w$.]+)\.length\s*;/)
+      // Skip it when the body checks the index against the length first: the extra pass is on purpose
+      // (path parsers use i === length as an end marker).
+      const endMarker = pastEnd && (() => { const idx = pastEnd[1], arr = pastEnd[2].replace(/[.$]/g, '\\$&')
+        const guard = new RegExp('\\b' + idx + '\\s*(?:<|!==?|===?|>=)\\s*' + arr + '\\.length\\b|\\b' + arr + '\\.length\\s*(?:>|!==?|===?|<=)\\s*' + idx + '\\b')
+        return lines.slice(i + 1, i + 9).some(x => guard.test(x)) })()
+      if (pastEnd && !endMarker)
         add(i, 'Logic', 'high', 'likely', 'Loop runs one step too far', 'The loop runs while the index is <= length, so the last pass reads past the end.',
           'The final iteration reads undefined, which can crash or add a bad value.', 'Use < instead of <=.', l.replace(/<=\s*([\w$.]+\.length)/, '< $1'))
-      if (py && /\brange\(\s*len\(\s*(\w+)\s*\)\s*\+\s*1\s*\)/.test(l))
+      if (py && /\brange\(\s*len\(\s*(\w+)\s*\)\s*\+\s*1\s*\)/.test(l) && !own('range') && !own('len'))
         add(i, 'Logic', 'high', 'possible', 'Range may run past the end', 'range(len(x) + 1) yields one index more than x has.',
           'Indexing x with the last value raises IndexError.', 'Use range(len(x)) unless you really need the extra value.')
       if (/\.(?:indexOf|find)\([^)]*\)\s*>\s*0\b/.test(l) && (js || py))
         add(i, 'Logic', 'medium', 'likely', 'First position is missed', 'A match at position 0 returns 0, and this check treats it as not found.',
           'An item or substring at the very start is silently ignored.', js ? 'Compare with >= 0, or use includes().' : 'Compare with >= 0, or use the in operator.', l.replace(/>\s*0\b/, '>= 0'))
-      if (js && /\.map\(\s*parseInt\s*\)/.test(l))
+      if (js && /\.map\(\s*parseInt\s*\)/.test(l) && !own('parseInt'))
         add(i, 'Bug risk', 'high', 'confirmed', 'parseInt receives the index as radix', 'map passes (value, index), and parseInt reads the index as the number base.',
           "['1', '2', '3'].map(parseInt) gives [1, NaN, NaN].", 'Pass a function: .map(s => parseInt(s, 10)) or .map(Number).', l.replace(/\.map\(\s*parseInt\s*\)/, '.map(Number)'))
-      if (js && /new\s+Array\([^)]*\)\.fill\(\s*(?:\[|\{|new\s)/.test(l))
+      if (js && /new\s+Array\([^)]*\)\.fill\(\s*(?:\[|\{|new\s)/.test(l) && !own('Array'))
         add(i, 'Bug risk', 'high', 'likely', 'Every slot shares one object', 'fill puts the same array or object into every slot.',
           'Changing one row changes all of them.', 'Create one per slot: Array.from({length: n}, () => []).')
       if (py && /\[\s*\[[^\]]*\]\s*\*\s*[\w.]+\s*\]\s*\*\s*[\w.]+/.test(l))
@@ -441,7 +463,7 @@ globalThis.PerchEngine = (() => {
           'Reading a property of undefined throws TypeError.', 'Check the result, or use ?. and a fallback.')
 
       // ---------------- performance and unnecessary work
-      if ((js && /\.sort\([^;]*\)\s*\[\s*0\s*\]/.test(l)) || (py && /\bsorted\([^;]*\)\s*\[\s*(?:0|-1)\s*\]/.test(l)) ||
+      if ((js && /\.sort\([^;]*\)\s*\[\s*0\s*\]/.test(l)) || (py && /\bsorted\([^;]*\)\s*\[\s*(?:0|-1)\s*\]/.test(l) && !own('sorted')) ||
           (ext === 'swift' && /\.sorted\(\)\.(first|last)\b/.test(l)))
         add(i, 'Performance', 'low', 'likely', 'Full sort for one item', 'The whole collection is ordered just to pick one value.' + (js ? ' Array.sort also changes the original array.' : ''),
           'Sorting is O(n log n); one pass is O(n), and an in-place sort can surprise other code using the array.', 'Use a single pass to find the minimum or maximum if you only need one result. Check ties, ordering and empty input.')

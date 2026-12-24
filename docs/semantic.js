@@ -1126,34 +1126,103 @@ globalThis.PerchSemantic = (() => {
   function boundaries(tree, add, src) {
     const {parents} = tree
     const unwrap = n => { while (n && /^(TSAsExpression|TSSatisfiesExpression|TSNonNullExpression|ParenthesizedExpression|TSTypeAssertion)$/.test(n.type)) n = n.expression; return n }
+    // A built-in name only counts when nothing in scope declares it (const Math = {...} is not Math).
+    const isGlobal = id => !(tree.refOf.get(id) && tree.refOf.get(id).decl)
     const plain = n => { n = unwrap(n); return n.type === 'Identifier' || n.type === 'ThisExpression' || (n.type === 'MemberExpression' && !n.computed && plain(n.object)) }
     const lengthOf = (n, of) => { n = unwrap(n); return n.type === 'MemberExpression' && !n.computed && n.property.name === 'length' && plain(n.object) && (!of || src(n.object) === src(of)) }
     const num = n => { n = unwrap(n); if (n.type === 'NumericLiteral' || (n.type === 'Literal' && typeof n.value === 'number')) return n.value; if (n.type === 'UnaryExpression' && n.operator === '-') { const v = num(n.argument); return v === null ? null : -v } return null }
     const isWrite = n => { const p = parents.get(n); return p && ((p.type === 'AssignmentExpression' && p.left === n) || (p.type === 'UpdateExpression') || (p.type === 'UnaryExpression' && p.operator === 'delete')) }
-    const mathCall = (n, name) => { n = unwrap(n); return n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed && n.callee.object.type === 'Identifier' && n.callee.object.name === 'Math' && n.callee.property.name === name ? n : null }
+    const mathCall = (n, name) => { n = unwrap(n); return n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed && n.callee.object.type === 'Identifier' && n.callee.object.name === 'Math' && isGlobal(n.callee.object) && n.callee.property.name === name ? n : null }
     const done = new Set()
     const report = (n, ...rest) => { const line = n.loc.start.line - 1; if (done.has(line)) return; done.add(line); add(line, ...rest) }  // add() takes 0-based lines
+    const numOf = n => num(n)
+    const isName = (n, name) => { n = unwrap(n); return n.type === 'Identifier' && n.name === name }
+    const minusOne = (n, arr) => { n = unwrap(n); return n.type === 'BinaryExpression' && n.operator === '-' && lengthOf(n.left, arr) && numOf(n.right) === 1 }
+    // Comparison of the index with a value, turned so the index is on the left: [op, other] or null.
+    const FLIP = {'<': '>', '>': '<', '<=': '>=', '>=': '<=', '===': '===', '==': '==', '!==': '!==', '!=': '!='}
+    const cmp = (t, name) => { t = unwrap(t); if (t.type !== 'BinaryExpression' || !FLIP[t.operator]) return null
+      if (isName(t.left, name)) return [t.operator, t.right]
+      if (isName(t.right, name)) return [FLIP[t.operator], t.left]
+      return null }
+    // Is the condition true when the index equals a.length (a non-empty array)?
+    const admitsLength = (t, name, arr) => { t = unwrap(t)
+      if (isName(t, name)) return true
+      if (t.type === 'LogicalExpression' && t.operator === '&&') return admitsLength(t.left, name, arr) && admitsLength(t.right, name, arr)
+      const c = cmp(t, name)
+      if (!c) return false
+      const [op, other] = c, k = numOf(other)
+      if (lengthOf(other, arr)) return op === '<=' || op === '>=' || op === '===' || op === '=='
+      if (k === null) return false
+      return op === '>=' ? k <= 1 : op === '>' ? k < 1 : op === '!==' || op === '!=' ? k < 0 : false }
+    // Does the update lower the index?
+    const lowers = (u, name) => { u = unwrap(u)
+      if (u.type === 'UpdateExpression') return u.operator === '--' && isName(u.argument, name)
+      if (u.type === 'AssignmentExpression' && isName(u.left, name)) {
+        if (u.operator === '-=') return (numOf(u.right) || 0) > 0
+        if (u.operator === '=' && unwrap(u.right).type === 'BinaryExpression') { const r = unwrap(u.right); return r.operator === '-' && isName(r.left, name) && (numOf(r.right) || 0) > 0 }
+      }
+      if (u.type === 'SequenceExpression') return u.expressions.some(e => lowers(e, name))
+      return false }
+    // When `test` is true (when === true) or false, is the index known to differ from a.length?
+    const excludes = (test, when, name, arr) => { test = unwrap(test)
+      if (test.type === 'UnaryExpression' && test.operator === '!') return excludes(test.argument, !when, name, arr)
+      if (test.type === 'LogicalExpression') {
+        if (test.operator === '&&' && when) return excludes(test.left, true, name, arr) || excludes(test.right, true, name, arr)
+        if (test.operator === '||' && !when) return excludes(test.left, false, name, arr) || excludes(test.right, false, name, arr)
+        return false
+      }
+      const c = cmp(test, name)
+      if (!c) return false
+      const [op, other] = c, isLen = lengthOf(other, arr), lenMinus1 = minusOne(other, arr)
+      // index < length, index <= length - 1, index !== length: true means "not length"
+      const below = (isLen && (op === '<' || op === '!==' || op === '!=')) || (lenMinus1 && (op === '<=' || op === '<' || op === '===' || op === '=='))
+      // index === length, index >= length, index > length - 1: false means "not length"
+      const atOrAbove = (isLen && (op === '===' || op === '==' || op === '>=' || op === '>')) || (lenMinus1 && (op === '>' || op === '!==' || op === '!='))
+      return when ? below : atOrAbove }
+    const changes = (s, name) => { let hit = false
+      ;(function w(x) { if (hit || !x || typeof x.type !== 'string' || /Function/.test(x.type)) return
+        if ((x.type === 'UpdateExpression' && isName(x.argument, name)) || (x.type === 'AssignmentExpression' && isName(x.left, name))) hit = true
+        for (const [, c] of children(x)) w(c) })(s)
+      return hit }
+    // Is this read of a[i] protected, on the way from the loop body down to it?
+    const guarded = (access, body, name, arr) => {
+      for (let cur = access, p = parents.get(access); cur && cur !== body; cur = p, p = parents.get(p)) {
+        if (!p) return false
+        if (p.type === 'IfStatement' && cur !== p.test && excludes(p.test, cur === p.consequent, name, arr)) return true
+        if (p.type === 'ConditionalExpression' && cur !== p.test && excludes(p.test, cur === p.consequent, name, arr)) return true
+        if (p.type === 'LogicalExpression' && cur === p.right && excludes(p.left, p.operator === '&&', name, arr)) return true
+        if (p.type === 'WhileStatement' || p.type === 'DoWhileStatement' || p.type === 'ForStatement') { if (cur !== p.test && changes(p, name)) return true }
+        const list = p.type === 'BlockStatement' || p.type === 'Program' ? p.body : p.type === 'SwitchCase' ? p.consequent : null
+        if (list) for (const s of list) {
+          if (s === cur) break
+          if (changes(s, name)) return true
+          // if (i === a.length) continue;  /  if (i < a.length) { ... } else return;
+          if (s.type === 'IfStatement' && ((!completes(s.consequent) && excludes(s.test, false, name, arr)) || (s.alternate && !completes(s.alternate) && excludes(s.test, true, name, arr)))) return true
+        }
+      }
+      return false }
+    const reverseLoop = n => {
+      let name = null, start = null
+      if (n.init.type === 'VariableDeclaration' && n.init.declarations.length === 1 && n.init.declarations[0].id.type === 'Identifier') { name = n.init.declarations[0].id.name; start = n.init.declarations[0].init }
+      else if (n.init.type === 'AssignmentExpression' && n.init.operator === '=' && n.init.left.type === 'Identifier') { name = n.init.left.name; start = n.init.right }
+      if (!name || !start || !lengthOf(start) || !lowers(n.update, name)) return
+      const arr = unwrap(start).object
+      if (!admitsLength(n.test, name, arr)) return
+      let hit = null
+      ;(function w(x) { if (hit || !x || typeof x.type !== 'string' || /Function/.test(x.type)) return
+        if (x.type === 'MemberExpression' && x.computed && src(x.object) === src(arr) && isName(x.property, name) && !isWrite(x) && !guarded(x, n.body, name, arr)) hit = x
+        for (const [, c] of children(x)) w(c) })(n.body)
+      if (hit) report(n, 'Logic', 'high', 'likely', 'Loop starts one past the end', 'The loop starts at ' + src(start) + ' and reads ' + src(hit) + ' before lowering ' + name + ', so its first pass reads past the end.',
+        'The first item read is undefined.', 'Start at ' + src(start) + ' - 1.', src(start) + ' - 1', 'index-past-end')
+    }
     const check = n => {
       // arr[arr.length] read: always undefined (writing there appends, which is fine).
       if (n.type === 'MemberExpression' && n.computed && plain(n.object) && lengthOf(n.property, n.object) && !isWrite(n))
         report(n, 'Logic', 'high', 'likely', 'Reads one past the end', src(n) + ' is always undefined: the last item is at ' + src(n.object) + '[' + src(n.object) + '.length - 1].',
           'Code after this works with undefined instead of the last item.', 'Use .length - 1, or .at(-1).', src(n.object) + '[' + src(n.object) + '.length - 1]', 'index-past-end')
-      // for (let i = a.length; i >= 0; i--) { a[i] }: the first pass reads past the end.
-      if (n.type === 'ForStatement' && n.init && n.init.type === 'VariableDeclaration' && n.init.declarations.length === 1 && n.test && n.update) {
-        const d = n.init.declarations[0], name = d.id.type === 'Identifier' ? d.id.name : null
-        const t = unwrap(n.test), u = n.update
-        const down = u.type === 'UpdateExpression' && u.operator === '--' && u.argument.type === 'Identifier' && u.argument.name === name
-        if (name && d.init && lengthOf(d.init) && down && t.type === 'BinaryExpression' && t.left.type === 'Identifier' && t.left.name === name &&
-            ((t.operator === '>=' && num(t.right) === 0) || (t.operator === '>' && num(t.right) === -1))) {
-          const arr = unwrap(d.init).object
-          let hit = null
-          ;(function w(x) { if (hit || !x || typeof x.type !== 'string') return; if (/Function/.test(x.type)) return
-            if (x.type === 'MemberExpression' && x.computed && src(x.object) === src(arr) && unwrap(x.property).type === 'Identifier' && unwrap(x.property).name === name && !isWrite(x)) hit = x
-            for (const [, c] of children(x)) w(c) })(n.body)
-          if (hit) report(n, 'Logic', 'high', 'likely', 'Loop starts one past the end', 'The loop starts at ' + src(d.init) + ' and reads ' + src(hit) + ', so its first pass reads past the end.',
-            'The first item read is undefined.', 'Start at ' + src(d.init) + ' - 1.', src(d.init) + ' - 1', 'index-past-end')
-        }
-      }
+      // A loop counting down from a.length whose first pass reads a[i] (a[a.length]) with nothing in between
+      // that rules that out: for (let i = a.length; i >= 0; i--) or i > 0, any update that lowers i.
+      if (n.type === 'ForStatement' && n.init && n.test && n.update) reverseLoop(n)
       if (n.type !== 'CallExpression' && n.type !== 'VariableDeclarator' && n.type !== 'AssignmentExpression') return
       // Math.max(x) / Math.min(x): a single value is returned unchanged.
       if (n.type === 'CallExpression') for (const which of ['max', 'min']) {
