@@ -144,6 +144,16 @@ with sync_playwright() as p:
     paste(snippet)
     assert page.locator(".note", has_text="Full sort for one item").count()==1
     assert "session:" not in (page.evaluate("localStorage.getItem('perch-feedback-v1')") or "")
+    # 3.7 review: a single dismissal belongs to its workspace too. Hiding a finding in one paste must not
+    # hide the same finding in the next paste, and session dismissals are never saved.
+    paste(snippet)
+    page.locator(".note", has_text="Full sort for one item").click()
+    page.click("#detail .hide > button")
+    page.click("text=Hide this one")
+    assert page.locator(".note", has_text="Full sort for one item").count()==0
+    paste(snippet)
+    assert page.locator(".note", has_text="Full sort for one item").count()==1
+    assert "session:" not in (page.evaluate("localStorage.getItem('perch-dismissed-v3')") or "")
     # The demo is a lasting workspace: its hidden rule survives a reload.
     page.click("#more"); page.click("#try")
     page.wait_for_selector(".note")

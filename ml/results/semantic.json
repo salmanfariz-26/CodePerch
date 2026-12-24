@@ -10,6 +10,16 @@
    "ours_only": 0,
    "ts_only": 0
   },
+  "uninitialized": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 0
+  },
+  "null-dereference": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 1
+  },
   "promise-misuse": {
    "agree": 0,
    "ours_only": 0,
@@ -48,17 +58,36 @@
    "rejected": 7,
    "recall_same_line": 0.905
   },
+  "drop-await": {
+   "confirmed_by_typescript": 82,
+   "found": 43,
+   "same_line": 43,
+   "rejected": 276,
+   "recall_same_line": 0.524
+  },
   "dead-store": {
    "by_construction": 200,
-   "found": 179,
-   "same_line": 179,
-   "recall_same_line": 0.895
+   "found": 181,
+   "same_line": 181,
+   "recall_same_line": 0.905
   },
   "void-result": {
-   "by_construction": 115,
-   "found": 115,
-   "same_line": 101,
-   "recall_same_line": 0.878
+   "by_construction": 121,
+   "found": 121,
+   "same_line": 111,
+   "recall_same_line": 0.917
+  },
+  "null-init": {
+   "by_construction": 24,
+   "found": 24,
+   "same_line": 24,
+   "recall_same_line": 1
+  },
+  "no-init": {
+   "by_construction": 25,
+   "found": 25,
+   "same_line": 25,
+   "recall_same_line": 1
   }
  },
  "syntax": {
@@ -71,6 +100,6 @@
  "files": 466,
  "lines": 108528,
  "packages": 16,
- "seconds": 51,
- "our_ms_per_1000_lines": 9.06
+ "seconds": 84,
+ "our_ms_per_1000_lines": 10.76
 }

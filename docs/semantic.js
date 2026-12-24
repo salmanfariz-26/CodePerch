@@ -303,6 +303,518 @@ globalThis.PerchSemantic = (() => {
     return null
   }
 
+  // ---- data flow: the value of each local variable at each read, branch by branch
+  // Values: {k: 'top'} unknown; {k: 'promise', origin}; {k: 'nullish', v: null|undefined, uninit};
+  // {k: 'num'|'str'|'bool', v?} (v present when known); {k: 'obj'} an object, array or function;
+  // {k: 'call', name, line} the result of a call to an imported function (judged at link time);
+  // {k: 'maybe', origin} the result of a local function that returns null or undefined on some paths.
+  // nn: true marks a value known not to be null or undefined (after a check or a property read).
+  const TOP = Object.freeze({k: 'top'})
+  const NN = Object.freeze({k: 'top', nn: true})
+  const known = v => v && 'v' in v
+  function same(a, b) {
+    if (a === b) return true
+    if (!a || !b || a.k !== b.k || !!a.nn !== !!b.nn) return false
+    if (known(a) !== known(b) || (known(a) && !Object.is(a.v, b.v))) return false
+    if (a.k === 'nullish') return !!a.uninit === !!b.uninit
+    if (a.k === 'call') return a.name === b.name && a.line === b.line
+    if (a.k === 'promise' || a.k === 'maybe') return a.origin === b.origin
+    return true
+  }
+  function join(a, b) {
+    if (!a) return b
+    if (!b) return a
+    if (same(a, b)) return a
+    if (a.k === b.k) {
+      if (a.k === 'num' || a.k === 'str' || a.k === 'bool') return {k: a.k}
+      if (a.k === 'nullish') return {k: 'nullish'}
+      if (a.k === 'promise') return {k: 'promise', origin: a.origin}
+      if (a.k === 'obj') return a
+    }
+    const nn = (x) => x.nn || x.k === 'obj' || x.k === 'promise' || x.k === 'num' || x.k === 'str' || x.k === 'bool'
+    return nn(a) && nn(b) ? NN : TOP
+  }
+  // States: Map decl -> value; null is "this point is never reached".
+  const copy = s => s && new Map(s)
+  function joinStates(a, b) {
+    if (!a) return copy(b)
+    if (!b) return copy(a)
+    const out = new Map()
+    for (const [d, v] of a) if (b.has(d)) { const j = join(v, b.get(d)); if (j.k !== 'top' || j.nn) out.set(d, j) }
+    return out
+  }
+  function sameStates(a, b) {
+    if (!a || !b) return a === b
+    if (a.size !== b.size) return false
+    for (const [d, v] of a) if (!b.has(d) || !same(v, b.get(d))) return false
+    return true
+  }
+  const truthy = v => v.k === 'obj' || v.k === 'promise' || (known(v) && !!v.v) ? true : v.k === 'nullish' || (known(v) && !v.v) ? false : null
+
+  function flow(ast, tree, ext, info) {
+    const {parents} = tree
+    const reads = new Map()       // Identifier node -> value at the read
+    const compares = new Map()    // BinaryExpression node -> {value: true|false} when it folds
+    const declValue = new Map()   // decl -> value of its initializer (for decls never reassigned)
+    const queue = [], queued = new Set()
+    // Written from a nested function: its value at any point is unknown.
+    for (const d of tree.decls) d.closureWrite = d.refs.some(r => r.write && fnOf(r.scope) !== fnOf(d.scope))
+    const trackable = d => d && !d.redeclared && !d.closureWrite && (d.kind === 'let' || d.kind === 'const' || d.kind === 'var' || d.kind === 'param')
+    let fnScope = null   // the function scope being analysed
+    const ownVar = d => trackable(d) && fnOf(d.scope) === fnScope
+    // A variable of an enclosing function that is never reassigned: its starting value holds
+    // everywhere, and checks in this function can still narrow it.
+    const stableOuter = d => trackable(d) && !ownVar(d) && !d.writes && (d.kind === 'const' || d.kind === 'let') && declValue.has(d)
+    const loopVar = d => { const decl = d && d.declarator && parents.get(d.declarator); const up = decl && parents.get(decl); return !!(up && (up.type === 'ForInStatement' || up.type === 'ForOfStatement') && up.left === decl) }
+    const base = d => ownVar(d) ? TOP : stableOuter(d) ? declValue.get(d) : TOP
+
+    function read(id, st) {
+      const ref = tree.refOf.get(id)
+      if (!ref || ref.write) return TOP
+      const d = ref.decl
+      let v = TOP
+      if (!d) v = id.name === 'undefined' ? {k: 'nullish', v: undefined} : TOP
+      else if (ownVar(d) || stableOuter(d)) v = st && st.has(d) ? st.get(d) : base(d)
+      else if (trackable(d) && d.kind === 'let' && !d.writes && !d.init && !d.declarator?.init && !d.declarator?.definite && !d.declarator?.id?.definite && !loopVar(d)) v = {k: 'nullish', v: undefined, uninit: true}
+      if (d) reads.set(id, v)
+      return v
+    }
+    const set = (st, d, v) => { if (st && (ownVar(d) || stableOuter(d))) { if (v.k === 'top' && !v.nn) st.delete(d); else st.set(d, v) } }
+    const declOfId = id => tree.declOf.get(id) || (tree.refOf.get(id) && tree.refOf.get(id).decl)
+    function assignPattern(p, st, v) {
+      if (!p) return
+      if (p.type === 'Identifier') { const d = declOfId(p); if (d) set(st, d, v) }
+      else if (p.type === 'ObjectPattern') for (const q of p.properties) { if (q.computed) ev(q.key, st); assignPattern(q.type === 'RestElement' ? q.argument : q.value, st, TOP) }
+      else if (p.type === 'ArrayPattern') for (const q of p.elements) assignPattern(q, st, TOP)
+      else if (p.type === 'AssignmentPattern') { const dv = ev(p.right, st); assignPattern(p.left, st, v.k === 'nullish' ? dv : v.k === 'top' ? TOP : v) }
+      else if (p.type === 'RestElement') assignPattern(p.argument, st, TOP)
+      else if (p.type === 'TSParameterProperty') assignPattern(p.parameter, st, v)
+      else if (p.type === 'MemberExpression' || p.type === 'OptionalMemberExpression') { ev(p.object, st); if (p.computed) ev(p.property, st) }
+    }
+    const enqueue = fn => { if (!queued.has(fn)) { queued.add(fn); queue.push(fn) } }
+    const unwrap = n => { while (n && /^(TSAsExpression|TSSatisfiesExpression|TSNonNullExpression|ParenthesizedExpression|TSTypeAssertion)$/.test(n.type)) n = n.expression; return n }
+    function callValue(n, objValue) {
+      const c = unwrap(n.callee)
+      const prop = c.type === 'MemberExpression' && !c.computed && c.property.type === 'Identifier' ? c.property.name : null
+      // .then() gives a Promise on anything Promise-like; .catch() and .finally() only on a known Promise
+      // (schema libraries and others have their own catch methods).
+      if (prop && (prop === 'then' || (/^(catch|finally)$/.test(prop) && objValue && objValue.k === 'promise'))) return {k: 'promise', origin: {name: info.src(c.object) + '.' + prop, line: info.lineOf(n)}}
+      if (prop && c.object.type === 'Identifier' && c.object.name === 'Promise' && !tree.refOf.get(c.object)?.decl && /^(resolve|reject|all|allSettled|race|any)$/.test(prop)) return {k: 'promise', origin: {name: 'Promise.' + prop, line: info.lineOf(n)}}
+      if (c.type === 'Identifier' && c.name === 'fetch' && !tree.refOf.get(c)?.decl) return {k: 'promise', origin: {name: 'fetch', line: info.lineOf(n)}}
+      if (c.type === 'Identifier') {
+        const d = tree.refOf.get(c)?.decl
+        if (d && d.kind === 'import' && d.imported !== '*') return {k: 'call', name: c.name, line: info.lineOf(n)}
+        const fn = functionOf(d)
+        if (fn) {
+          const r = info.returnKind(fn)
+          if (r === 'promise') return {k: 'promise', origin: {name: c.name, line: info.lineOf(fn), async: !!fn.async}}
+          if (r === 'maybe-null') return {k: 'maybe', origin: {name: c.name, line: info.lineOf(fn)}}
+        }
+      }
+      if (prop && c.object.type === 'Identifier') {
+        const d = tree.refOf.get(c.object)?.decl
+        if (d && d.kind === 'import' && d.imported === '*') return {k: 'call', name: c.object.name + '.' + prop, line: info.lineOf(n)}
+      }
+      if (prop && c.object.type === 'ThisExpression') {
+        const cls = info.enclosingClass(n), m = cls && info.methodOf(cls, prop)
+        if (m && !m.static && info.returnKind(m) === 'promise') return {k: 'promise', origin: {name: 'this.' + prop, line: info.lineOf(m), async: !!m.async}}
+      }
+      return TOP
+    }
+    const fold = (op, a, b) => {
+      if (!known(a) || !known(b)) return null
+      const x = a.v, y = b.v
+      switch (op) {
+        case '+': return x + y
+        case '-': return x - y
+        case '*': return x * y
+        case '/': return x / y
+        case '%': return x % y
+        case '**': return x ** y
+        case '===': return x === y
+        case '!==': return x !== y
+        case '==': return x == y  // eslint-disable-line eqeqeq
+        case '!=': return x != y  // eslint-disable-line eqeqeq
+        case '<': return x < y
+        case '>': return x > y
+        case '<=': return x <= y
+        case '>=': return x >= y
+      }
+      return null
+    }
+    const lift = x => typeof x === 'number' ? {k: 'num', v: x} : typeof x === 'string' ? {k: 'str', v: x} : typeof x === 'boolean' ? {k: 'bool', v: x} : TOP
+
+    // Evaluate an expression: returns its value and updates st with assignments it makes.
+    function ev(n, st) {
+      if (!n || typeof n.type !== 'string') return TOP
+      if (!st) return TOP
+      switch (n.type) {
+        case 'Identifier': return read(n, st)
+        case 'NumericLiteral': return {k: 'num', v: n.value}
+        case 'StringLiteral': return {k: 'str', v: n.value}
+        case 'BooleanLiteral': return {k: 'bool', v: n.value}
+        case 'NullLiteral': return {k: 'nullish', v: null}
+        case 'BigIntLiteral': case 'RegExpLiteral': return {k: 'obj'}
+        case 'TemplateLiteral':
+          for (const e of n.expressions) ev(e, st)
+          return n.expressions.length ? {k: 'str'} : {k: 'str', v: n.quasis[0].value.cooked}
+        case 'ParenthesizedExpression': case 'TSAsExpression': case 'TSSatisfiesExpression': case 'TSTypeAssertion': return ev(n.expression, st)
+        case 'TSNonNullExpression': { const v = ev(n.expression, st); return v.k === 'nullish' ? NN : v }
+        case 'FunctionExpression': case 'ArrowFunctionExpression': enqueue(n); return {k: 'obj'}
+        case 'ClassExpression': classBody(n, st); return {k: 'obj'}
+        case 'ObjectExpression':
+          for (const p of n.properties) {
+            if (p.type === 'ObjectMethod') { enqueue(p); if (p.computed) ev(p.key, st); continue }
+            if (p.type === 'SpreadElement') { ev(p.argument, st); continue }
+            if (p.computed) ev(p.key, st)
+            ev(p.value, st)
+          }
+          return {k: 'obj'}
+        case 'ArrayExpression': for (const e of n.elements) if (e) ev(e.type === 'SpreadElement' ? e.argument : e, st); return {k: 'obj'}
+        case 'NewExpression': {
+          ev(n.callee, st); for (const a of n.arguments) ev(a.type === 'SpreadElement' ? a.argument : a, st)
+          if (n.callee.type === 'Identifier' && n.callee.name === 'Promise' && !tree.refOf.get(n.callee)?.decl) return {k: 'promise', origin: {name: 'new Promise', line: info.lineOf(n)}}
+          return {k: 'obj'}
+        }
+        case 'AwaitExpression': ev(n.argument, st); return TOP
+        case 'YieldExpression': ev(n.argument, st); return TOP
+        case 'SequenceExpression': { let v = TOP; for (const e of n.expressions) v = ev(e, st); return v }
+        case 'UnaryExpression': {
+          if (n.operator === 'typeof' && n.argument.type === 'Identifier') { const ref = tree.refOf.get(n.argument); if (ref && ref.decl) reads.set(n.argument, TOP); return {k: 'str'} }
+          if (n.operator === 'delete') { ev(n.argument, st); return {k: 'bool'} }
+          const v = ev(n.argument, st)
+          if (n.operator === '!') { const t = truthy(v); return t === null ? {k: 'bool'} : {k: 'bool', v: !t} }
+          if (n.operator === 'void') return {k: 'nullish', v: undefined}
+          if (n.operator === '-' && v.k === 'num' && known(v)) return {k: 'num', v: -v.v}
+          if (n.operator === '-' || n.operator === '+' || n.operator === '~') return {k: 'num'}
+          return TOP
+        }
+        case 'UpdateExpression': {
+          const v = ev(n.argument, st)
+          if (n.argument.type === 'Identifier') { const d = declOfId(n.argument); if (d) set(st, d, v.k === 'num' && known(v) ? {k: 'num', v: v.v + (n.operator === '++' ? 1 : -1)} : {k: 'num'}) }
+          return {k: 'num'}
+        }
+        case 'BinaryExpression': {
+          const a = ev(n.left, st), b = ev(n.right, st)
+          if (n.operator === 'in' || n.operator === 'instanceof') return {k: 'bool'}
+          const f = (a.k === b.k && (a.k === 'num' || a.k === 'str' || a.k === 'bool')) || (/^[=!]==?$/.test(n.operator) && known(a) && known(b)) ? fold(n.operator, a, b) : null
+          if (/^(===|!==|==|!=|<|>|<=|>=)$/.test(n.operator)) {
+            if (typeof f === 'boolean') compares.set(n, {value: f, a, b})
+            else compares.delete(n)
+            return f === null ? {k: 'bool'} : {k: 'bool', v: f}
+          }
+          if (f !== null && (typeof f !== 'number' || Number.isFinite(f))) return lift(f)
+          return n.operator === '+' ? (a.k === 'str' || b.k === 'str' ? {k: 'str'} : a.k === 'num' && b.k === 'num' ? {k: 'num'} : NN) : {k: 'num'}
+        }
+        case 'LogicalExpression': {
+          const a = ev(n.left, st)
+          const right = copy(narrow(n.left, st, n.operator === '&&' ? true : n.operator === '||' ? false : 'nullish'))
+          const b = right ? ev(n.right, right) : null
+          const skip = narrow(n.left, st, n.operator === '&&' ? false : n.operator === '||' ? true : 'nonnull')
+          replace(st, joinStates(skip, right))
+          const t = truthy(a)
+          if (n.operator === '&&') return t === false ? a : t === true ? (b || TOP) : join(a, b || TOP)
+          if (n.operator === '||') return t === true ? a : t === false ? (b || TOP) : join(a, b || TOP)
+          if (a.k === 'nullish') return b || TOP
+          return a.nn || a.k === 'obj' || a.k === 'promise' || known(a) ? a : join(a.k === 'maybe' ? NN : a, b || TOP)
+        }
+        case 'ConditionalExpression': {
+          ev(n.test, st)
+          const yes = copy(narrow(n.test, st, true)), no = copy(narrow(n.test, st, false))
+          const a = yes ? ev(n.consequent, yes) : null, b = no ? ev(n.alternate, no) : null
+          replace(st, joinStates(yes, no))
+          return join(a, b) || TOP
+        }
+        case 'AssignmentExpression': {
+          const left = n.left
+          if (n.operator === '=') {
+            if (left.type === 'MemberExpression' || left.type === 'OptionalMemberExpression') { member(left, st, true); return ev(n.right, st) }
+            const v = ev(n.right, st)
+            assignPattern(left, st, v)
+            return v
+          }
+          // compound: x += 1, x ??= y ...
+          if (left.type !== 'Identifier') member(left, st, false)
+          const rv = /^(&&=|\|\|=|\?\?=)$/.test(n.operator) ? ev(n.right, copy(st)) : ev(n.right, st)
+          if (left.type === 'Identifier') {
+            const d = declOfId(left)
+            const cur = d && ownVar(d) && st.has(d) ? st.get(d) : TOP
+            let v = TOP
+            if (n.operator === '??=') v = cur.k === 'nullish' ? rv : (cur.nn || cur.k === 'obj' || known(cur) ? cur : join(NN, rv))
+            else if (n.operator === '||=' || n.operator === '&&=') v = join(cur, rv)
+            else { const f = fold(n.operator.slice(0, -1), cur, rv); v = f !== null && cur.k === rv.k ? lift(f) : n.operator === '+=' && (cur.k === 'str' || rv.k === 'str') ? {k: 'str'} : {k: 'num'} }
+            if (d) set(st, d, v)
+            return v
+          }
+          return TOP
+        }
+        case 'MemberExpression': case 'OptionalMemberExpression': return member(n, st, false)
+        case 'CallExpression': case 'OptionalCallExpression': {
+          const c = n.callee
+          let objValue = null
+          if (c.type === 'MemberExpression' || c.type === 'OptionalMemberExpression') { objValue = ev(c.object, st); if (c.computed) ev(c.property, st) }
+          else if (c.type !== 'Super' && c.type !== 'Import') ev(c, st)
+          for (const a of n.arguments) ev(a.type === 'SpreadElement' ? a.argument : a, st)
+          return n.type === 'CallExpression' ? callValue(n, objValue) : TOP
+        }
+        case 'TaggedTemplateExpression': ev(n.tag, st); ev(n.quasi, st); return TOP
+        case 'JSXElement': case 'JSXFragment': jsx(n, st); return {k: 'obj'}
+        default:
+          for (const [, c] of children(n)) { if (FUNCTION.test(c.type)) enqueue(c); else if (c.type !== 'Identifier' || tree.refOf.has(c)) ev(c, st) }
+          return TOP
+      }
+    }
+    function jsx(n, st) {
+      for (const [, c] of children(n)) {
+        if (c.type === 'JSXExpressionContainer') ev(c.expression, st)
+        else if (c.type === 'JSXSpreadAttribute' || c.type === 'JSXSpreadChild') ev(c.argument || c.expression, st)
+        else if (/^JSX/.test(c.type)) jsx(c, st)
+      }
+    }
+    function member(n, st, assigning) {
+      const obj = ev(n.object, st)
+      if (n.computed) ev(n.property, st)
+      // After a property read that did not throw, the object is not null or undefined.
+      if (!n.optional && n.type === 'MemberExpression' && n.object.type === 'Identifier' && !assigning) {
+        const d = declOfId(n.object)
+        if (d && ownVar(d) && (obj.k === 'top' || obj.k === 'maybe' || obj.k === 'nullish')) set(st, d, NN)
+      }
+      const prop = !n.computed && n.property.type === 'Identifier' ? n.property.name : null
+      if (prop === 'length' && (obj.k === 'str' || obj.k === 'obj')) return obj.k === 'str' && known(obj) ? {k: 'num', v: obj.v.length} : {k: 'num'}
+      return TOP
+    }
+    function classBody(n, st) {
+      if (n.superClass) ev(n.superClass, st)
+      for (const m of n.body.body) {
+        if (m.computed) ev(m.key, st)
+        if (FUNCTION.test(m.type)) enqueue(m)
+        else if (m.value && FUNCTION.test(m.value.type)) enqueue(m.value)
+        else if (m.type === 'StaticBlock') enqueue(m)
+      }
+    }
+    const replace = (st, next) => { if (!st) return; st.clear(); if (next) for (const [d, v] of next) st.set(d, v) }
+
+    // The state where a test is true (want = true), false, 'nullish' or 'nonnull'. Never mutates st.
+    function narrow(test, st, want) {
+      if (!st) return null
+      test = unwrap(test)
+      if (want === true || want === false) {
+        if (test.type === 'UnaryExpression' && test.operator === '!') return narrow(test.argument, st, !want)
+        if (test.type === 'LogicalExpression' && test.operator === '&&') {
+          const a = narrow(test.left, st, true)
+          return want ? narrow(test.right, a, true) : joinStates(narrow(test.left, st, false), narrow(test.right, a, false))
+        }
+        if (test.type === 'LogicalExpression' && test.operator === '||') {
+          const a = narrow(test.left, st, false)
+          return want ? joinStates(narrow(test.left, st, true), narrow(test.right, a, true)) : narrow(test.right, a, false)
+        }
+        if (test.type === 'BinaryExpression' && /^(===|!==|==|!=)$/.test(test.operator)) {
+          const neg = test.operator[0] === '!', loose = test.operator.length === 2
+          const isNil = x => { x = unwrap(x); return x.type === 'NullLiteral' || (x.type === 'Identifier' && x.name === 'undefined' && !tree.refOf.get(x)?.decl) }
+          for (const [a, b] of [[test.left, test.right], [test.right, test.left]]) {
+            const x = unwrap(a)
+            if (x.type === 'Identifier' && isNil(b)) {
+              const kind = (want !== neg) ? 'nullish' : 'nonnull'
+              // x === null only says "not null" when false; x == null covers both.
+              // x !== null: not null; for a value that is "maybe null" or unknown, code that tests
+              // against null this way treats the other case as impossible, so take it as checked.
+              if (!loose && kind === 'nonnull') {
+                const d = declOfId(x)
+                if (!d || !(ownVar(d) || stableOuter(d))) return st
+                const cur = st.has(d) ? st.get(d) : base(d)
+                if (cur.k === 'nullish' && 'v' in cur && cur.v === (unwrap(b).type === 'NullLiteral' ? null : undefined)) return null
+                if (cur.k === 'maybe' || cur.k === 'top' || cur.k === 'call') { const out = copy(st); out.set(d, NN); return out }
+                return st
+              }
+              const out = narrow(x, st, kind)
+              // x === null: exactly null here; x === undefined: exactly undefined.
+              const d = declOfId(x)
+              if (out && kind === 'nullish' && !loose && d && out.has(d) && out.get(d).k === 'nullish' && !('v' in out.get(d))) out.set(d, {k: 'nullish', v: unwrap(b).type === 'NullLiteral' ? null : undefined, nar: true})
+              return out
+            }
+            if (x.type === 'Identifier' && (want !== neg)) {
+              const lit = unwrap(b)
+              const v = lit.type === 'NumericLiteral' ? {k: 'num', v: lit.value} : lit.type === 'StringLiteral' ? {k: 'str', v: lit.value} : lit.type === 'BooleanLiteral' ? {k: 'bool', v: lit.value} : null
+              const d = declOfId(x)
+              if (v && !loose && d && (ownVar(d) || stableOuter(d))) { const out = copy(st); const cur = out.has(d) ? out.get(d) : base(d); if (/^(num|str|bool|nullish|promise|obj)$/.test(cur.k) && cur.k !== v.k) return null; out.set(d, {...v, nar: true}); return out }
+            }
+          }
+          return st
+        }
+      }
+      if (test.type === 'Identifier') {
+        const d = declOfId(test)
+        if (!d || !(ownVar(d) || stableOuter(d))) return st
+        const cur = st.has(d) ? st.get(d) : base(d)
+        const out = copy(st)
+        if (want === true || want === 'nonnull') {
+          if (cur.k === 'nullish') return null
+          if (want === true && known(cur) && !cur.v) return null
+          if (cur.k === 'top' || cur.k === 'maybe' || cur.k === 'call') out.set(d, NN)
+          return out
+        }
+        if (want === false) {
+          if (cur.k === 'obj' || cur.k === 'promise' || (known(cur) && cur.v)) return null
+          return out
+        }
+        if (want === 'nullish') {
+          if (cur.nn || cur.k === 'obj' || cur.k === 'promise' || cur.k === 'num' || cur.k === 'str' || cur.k === 'bool') return null
+          out.set(d, cur.k === 'nullish' ? cur : {k: 'nullish', nar: true})
+          return out
+        }
+      }
+      // typeof x === 'undefined' and similar: leave the state alone.
+      return st
+    }
+
+    // Statements: returns the state after s, or null when s never completes normally.
+    let jumps = []   // stack of {label, loop, breaks: [], continues: []}
+    function exec(s, st) {
+      if (!st || !s) return st
+      switch (s.type) {
+        case 'BlockStatement': case 'StaticBlock': return list(s.body, st)
+        case 'EmptyStatement': case 'DebuggerStatement': return st
+        case 'ExpressionStatement': ev(s.expression, st); return st
+        case 'VariableDeclaration':
+          for (const d of s.declarations) {
+            if (d.init) { const v = ev(d.init, st); assignPattern(d.id, st, v); if (d.id.type === 'Identifier') { const dd = tree.declOf.get(d.id); if (dd && !dd.writes) declValue.set(dd, v) } }
+            else if (s.kind === 'let' && d.id.type === 'Identifier' && !d.definite && !d.id.definite) { const dd = tree.declOf.get(d.id); if (dd) set(st, dd, {k: 'nullish', v: undefined, uninit: true}) }
+          }
+          return st
+        case 'FunctionDeclaration': enqueue(s); return st
+        case 'ClassDeclaration': classBody(s, st); return st
+        case 'ReturnStatement': ev(s.argument, st); return null
+        case 'ThrowStatement': ev(s.argument, st); return null
+        case 'IfStatement': {
+          ev(s.test, st)
+          const yes = exec(s.consequent, copy(narrow(s.test, st, true)))
+          const no = s.alternate ? exec(s.alternate, copy(narrow(s.test, st, false))) : copy(narrow(s.test, st, false))
+          return joinStates(yes, no)
+        }
+        case 'LabeledStatement': {
+          const j = {label: s.label.name, loop: false, breaks: [], continues: []}
+          jumps.push(j)
+          const out = /^(For|ForIn|ForOf|While|DoWhile)Statement$/.test(s.body.type) ? loop(s.body, st, s.label.name) : exec(s.body, st)
+          jumps.pop()
+          return j.breaks.reduce(joinStates, out)
+        }
+        case 'BreakStatement': case 'ContinueStatement': {
+          const target = s.label ? jumps.slice().reverse().find(j => j.label === s.label.name) : jumps.slice().reverse().find(j => s.type === 'BreakStatement' ? (j.loop || j.switch) : j.loop)
+          if (target) (s.type === 'BreakStatement' ? target.breaks : target.continues).push(copy(st))
+          return null
+        }
+        case 'WhileStatement': case 'DoWhileStatement': case 'ForStatement': case 'ForInStatement': case 'ForOfStatement': return loop(s, st, null)
+        case 'SwitchStatement': {
+          ev(s.discriminant, st)
+          const j = {label: null, loop: false, switch: true, breaks: [], continues: []}
+          jumps.push(j)
+          let fall = null
+          for (const c of s.cases) {
+            if (c.test) ev(c.test, st)
+            const entry = joinStates(copy(st), fall)
+            fall = list(c.consequent, entry)
+          }
+          jumps.pop()
+          let out = j.breaks.reduce(joinStates, fall)
+          if (!s.cases.some(c => !c.test)) out = joinStates(out, st)
+          // break targets of enclosing loops were recorded; continues bubble up
+          for (const c of j.continues) { const lp = jumps.slice().reverse().find(x => x.loop); if (lp) lp.continues.push(c) }
+          return out
+        }
+        case 'TryStatement': {
+          const written = new Set()
+          ;(function w(n) { if (!n || typeof n.type !== 'string') return; if (n.type === 'Identifier') { const r = tree.refOf.get(n); if (r && r.write && r.decl) written.add(r.decl) } for (const [, c] of children(n)) w(c) })(s.block)
+          const before = copy(st)
+          const blockOut = exec(s.block, copy(st))
+          // An exception can come from anywhere in the block: what it wrote is unknown there.
+          const thrown = copy(joinStates(before, blockOut) || before)
+          for (const d of written) thrown.delete(d)
+          let out = blockOut
+          if (s.handler) {
+            if (s.handler.param) assignPattern(s.handler.param, thrown, TOP)
+            out = joinStates(blockOut, exec(s.handler.body, copy(thrown)))
+          }
+          if (s.finalizer) {
+            const fin = exec(s.finalizer, joinStates(copy(thrown), out))
+            return out ? fin : null
+          }
+          return out
+        }
+        case 'WithStatement': return null
+        case 'ExportNamedDeclaration': case 'ExportDefaultDeclaration':
+          if (s.declaration) { if (/Declaration$/.test(s.declaration.type) || /^Function/.test(s.declaration.type)) return exec(s.declaration, st); ev(s.declaration, st) }
+          return st
+        case 'ImportDeclaration': case 'ExportAllDeclaration': return st
+        default:
+          if (/^TS/.test(s.type)) return st
+          ev(s, st)
+          return st
+      }
+    }
+    function list(body, st) {
+      for (const s of body) if (s.type === 'FunctionDeclaration') enqueue(s)
+      for (const s of body) { st = exec(s, st); if (!st) return null }
+      return st
+    }
+    function loop(s, st, label) {
+      const j = {label, loop: true, breaks: [], continues: []}
+      jumps.push(j)
+      if (s.type === 'ForStatement' && s.init) { if (s.init.type === 'VariableDeclaration') st = exec(s.init, st); else ev(s.init, st) }
+      if (s.type === 'ForInStatement' || s.type === 'ForOfStatement') ev(s.right, st)
+      let entry = copy(st), exit = null
+      for (let pass = 0; pass < 6; pass++) {
+        j.breaks = []; j.continues = []
+        const head = copy(entry)
+        let body
+        if (s.type === 'ForInStatement' || s.type === 'ForOfStatement') {
+          if (s.left.type === 'VariableDeclaration') { for (const d of s.left.declarations) assignPattern(d.id, head, TOP) } else assignPattern(s.left, head, TOP)
+          body = head
+          exit = copy(entry)
+        } else if (s.type === 'DoWhileStatement') {
+          body = head
+        } else {
+          if (s.test) ev(s.test, head)
+          body = s.test ? copy(narrow(s.test, head, true)) : head
+          exit = s.test ? copy(narrow(s.test, head, false)) : null
+        }
+        let out = exec(s.body, body)
+        out = j.continues.reduce(joinStates, out)
+        if (s.type === 'DoWhileStatement' && out) { ev(s.test, out); exit = copy(narrow(s.test, out, false)); out = copy(narrow(s.test, out, true)) }
+        if (s.type === 'ForStatement' && s.update && out) ev(s.update, out)
+        const next = joinStates(st, out)
+        if (sameStates(next, entry)) { entry = next; break }
+        // Widen after a few passes: anything still changing becomes unknown.
+        entry = pass < 3 ? next : widen(entry, next)
+      }
+      jumps.pop()
+      return j.breaks.reduce(joinStates, exit)
+    }
+    function widen(a, b) {
+      const out = new Map()
+      for (const [d, v] of b) if (a.has(d) && same(a.get(d), v)) out.set(d, v)
+      return out
+    }
+
+    function analyzeFunction(fn) {
+      const saved = fnScope
+      fnScope = fnOf(tree.scopeOfNode.get(fn) || tree.root)
+      jumps = []
+      const st = new Map()
+      if (fn.params) for (const p of fn.params) assignPattern(p, st, TOP)
+      const body = fn.type === 'Program' ? fn.body : fn.body && fn.body.type === 'BlockStatement' ? fn.body.body : null
+      if (body) list(body, st)
+      else if (fn.body) ev(fn.body, st)
+      fnScope = saved
+    }
+    // eval or with makes any variable's value unknown in that function: skip the whole file then.
+    let dynamic = false
+    ;(function scan(n) { if (dynamic || !n || typeof n.type !== 'string') return; if (n.type === 'WithStatement' || (n.type === 'CallExpression' && n.callee.type === 'Identifier' && n.callee.name === 'eval')) { dynamic = true; return } for (const [, c] of children(n)) scan(c) })(ast)
+    if (dynamic) return {reads, compares}
+    analyzeFunction(ast.program ? {type: 'Program', body: ast.program.body} : ast)
+    for (let i = 0; i < queue.length && i < 5000; i++) analyzeFunction(queue[i])
+    return {reads, compares}
+  }
+
   // ---- the checks
   function analyzeJs(text, ext, add) {
     const r = parse(text, ext)
@@ -312,7 +824,51 @@ globalThis.PerchSemantic = (() => {
     const {parents, lookup, scopeOfNode} = tree
     const lineOf = n => n.loc ? n.loc.start.line - 1 : 0
     const src = n => text.slice(n.start, n.end)
-    const facts = {fns: {}, uses: []}
+    const facts = {fns: {}, uses: [], reexports: {}, stars: []}
+    const unwrapX = n => { while (n && /^(TSAsExpression|TSSatisfiesExpression|TSNonNullExpression|ParenthesizedExpression|TSTypeAssertion)$/.test(n.type)) n = n.expression; return n }
+    const global = id => id && id.type === 'Identifier' && !(tree.refOf.get(id) && tree.refOf.get(id).decl)
+
+    // Return-type propagation: what a function gives back. 'promise' (async, or every value return is a
+    // Promise), 'none' (no value), 'maybe-null' (a value on some paths, null or undefined on others), 'value'.
+    const kinds = new Map()
+    function exprKind(e, depth) {
+      e = unwrapX(e)
+      if (!e) return 'null'
+      if (e.type === 'NullLiteral' || (global(e) && e.name === 'undefined') || (e.type === 'UnaryExpression' && e.operator === 'void')) return 'null'
+      if (e.type === 'NewExpression' && global(e.callee) && e.callee.name === 'Promise') return 'promise'
+      if (e.type === 'AwaitExpression') return 'value'
+      if (e.type === 'CallExpression') {
+        const c = unwrapX(e.callee)
+        if (c.type === 'MemberExpression' && !c.computed && c.property.type === 'Identifier') {
+          if (c.property.name === 'then' || (/^(catch|finally)$/.test(c.property.name) && exprKind(c.object, depth + 1) === 'promise')) return 'promise'
+          if (global(c.object) && c.object.name === 'Promise' && /^(resolve|reject|all|allSettled|race|any)$/.test(c.property.name)) return 'promise'
+        }
+        if (global(c) && c.name === 'fetch') return 'promise'
+        if (c.type === 'Identifier' && depth < 4) { const fn = functionOf(tree.refOf.get(c) && tree.refOf.get(c).decl); if (fn && returnKind(fn, depth + 1) === 'promise') return 'promise' }
+      }
+      if (e.type === 'ConditionalExpression') {
+        const a = exprKind(e.consequent, depth), b = exprKind(e.alternate, depth)
+        return a === b ? a : (a === 'null' || b === 'null') ? 'maybe' : 'value'
+      }
+      return 'value'
+    }
+    function returnKind(fn, depth = 0) {
+      if (kinds.has(fn)) return kinds.get(fn)
+      kinds.set(fn, 'value')  // recursion guard
+      let r
+      const declared = fn.returnType && fn.returnType.typeAnnotation
+      if (fn.async || (declared && declared.type === 'TSTypeReference' && declared.typeName && /^(Promise|PromiseLike)$/.test(declared.typeName.name || ''))) r = 'promise'
+      else if (fn.generator) r = 'value'
+      else {
+        const block = fn.body && fn.body.type === 'BlockStatement'
+        const ks = (block ? ownReturns(fn).map(x => x.argument) : [fn.body]).map(a => a ? exprKind(a, depth) : 'null')
+        if (block && listCompletes(fn.body.body)) ks.push('null')
+        const vals = ks.filter(k => k !== 'null')
+        r = !vals.length ? 'none' : ks.includes('null') || ks.includes('maybe') ? 'maybe-null' : vals.every(k => k === 'promise') ? 'promise' : 'value'
+      }
+      kinds.set(fn, r)
+      return r
+    }
 
     // 1. Unreachable statements and missing returns, per statement list and function.
     function lists(node, fn) {
@@ -358,6 +914,7 @@ globalThis.PerchSemantic = (() => {
     lists(ast, null)
 
     // 2. Constant values: comparing a const literal with a literal it can never equal.
+    const alreadyConstant = new Set()
     const literal = n => n && (n.type === 'StringLiteral' || n.type === 'NumericLiteral' || n.type === 'BooleanLiteral') ? n : (n && n.type === 'TemplateLiteral' && !n.expressions.length ? {type: 'StringLiteral', value: n.quasis[0].value.cooked} : null)
     const constValue = id => {
       if (!id || id.type !== 'Identifier') return null
@@ -375,6 +932,7 @@ globalThis.PerchSemantic = (() => {
           const v = constValue(a), lit = literal(b)
           if (v && lit && (v.type !== lit.type || v.value !== lit.value) && !(n.operator.length === 2 && v.type !== lit.type)) {
             const always = n.operator[0] === '!' ? 'true' : 'false'
+            alreadyConstant.add(lineOf(n))
             add(lineOf(n), 'Logic', 'high', 'likely', 'Condition is always ' + always,
               a.name + ' is the constant ' + shown(v) + ', so comparing it with ' + shown(lit) + ' is always ' + always + '.',
               always === 'false' ? 'The guarded code never runs.' : 'The check never stops anything.', 'Compare the variable you meant, or change the constant.', '', 'constant-comparison')
@@ -398,18 +956,42 @@ globalThis.PerchSemantic = (() => {
     })(ast)
 
     // 3. Calls: an async function's Promise tested as a condition, a void result used as a value.
-    const exported = new Map()  // local name -> export name
+    // Every export name of every local binding: one function can be exported under several
+    // names (export function f; export default f; export {f as g}), so names never overwrite.
+    const exported = new Map()  // local name -> Set of export names
+    const exportAs = (local, name) => { if (!exported.has(local)) exported.set(local, new Set()); exported.get(local).add(name) }
+    const nameOf = x => x && (x.name || x.value)
     for (const s of ast.program.body) {
-      const d = s.type === 'ExportNamedDeclaration' ? s.declaration : s.type === 'ExportDefaultDeclaration' ? s.declaration : null
-      if (d && d.type === 'FunctionDeclaration' && d.id) exported.set(d.id.name, s.type === 'ExportDefaultDeclaration' ? 'default' : d.id.name)
-      if (d && d.type === 'VariableDeclaration') for (const x of d.declarations) if (x.id.type === 'Identifier') exported.set(x.id.name, x.id.name)
-      if (s.type === 'ExportNamedDeclaration' && !s.source && !s.declaration) for (const sp of s.specifiers) if (sp.local) exported.set(sp.local.name, sp.exported.name || sp.exported.value)
-      if (s.type === 'ExportDefaultDeclaration' && s.declaration && s.declaration.type === 'Identifier') exported.set(s.declaration.name, 'default')
+      if ((s.type === 'ExportNamedDeclaration' && s.exportKind === 'type') || (s.type === 'ExportAllDeclaration' && s.exportKind === 'type')) continue
+      const d = s.type === 'ExportNamedDeclaration' || s.type === 'ExportDefaultDeclaration' ? s.declaration : null
+      const isDefault = s.type === 'ExportDefaultDeclaration'
+      if (d && /^(FunctionDeclaration|ClassDeclaration)$/.test(d.type) && d.id) exportAs(d.id.name, isDefault ? 'default' : d.id.name)
+      if (d && d.type === 'VariableDeclaration') for (const x of d.declarations) if (x.id.type === 'Identifier') exportAs(x.id.name, x.id.name)
+      if (isDefault && d && d.type === 'Identifier') exportAs(d.name, 'default')
+      // export default async function () {} and export default () => ...
+      if (isDefault && d && /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(d.type) && !d.id) {
+        const f = fnFacts(d)
+        if (f && !f.generator) facts.fns.default = {async: f.async, returns: returnKind(d), returnsValue: f.returnsValue, alwaysThrows: f.alwaysThrows, line: lineOf(d)}
+      }
+      if (s.type === 'ExportNamedDeclaration' && !s.declaration) for (const sp of s.specifiers) {
+        if (sp.exportKind === 'type') continue
+        const out = nameOf(sp.exported)
+        if (s.source) {
+          // export {a as b} from './x', export {default as b} from './x'
+          if (sp.type === 'ExportSpecifier') facts.reexports[out] = {spec: s.source.value, name: nameOf(sp.local)}
+          continue
+        }
+        const local = nameOf(sp.local), dl = tree.root.names.get(local)
+        // import {a as c} from './x'; export {c as d}: the function lives in ./x
+        if (dl && dl.kind === 'import' && dl.source && dl.imported !== '*') facts.reexports[out] = {spec: dl.source, name: dl.imported}
+        else exportAs(local, out)
+      }
+      if (s.type === 'ExportAllDeclaration' && !s.exported) facts.stars.push(s.source.value)
     }
-    for (const [local, name] of exported) {
+    for (const [local, names] of exported) {
       const d = tree.root.names.get(local), fn = functionOf(d)
       const f = fn && fnFacts(fn)
-      if (f && !f.generator) facts.fns[name] = {async: f.async, returnsValue: f.returnsValue, alwaysThrows: f.alwaysThrows, line: lineOf(fn)}
+      if (f && !f.generator) for (const name of names) facts.fns[name] = {async: f.async, returns: returnKind(fn), returnsValue: f.returnsValue, alwaysThrows: f.alwaysThrows, line: lineOf(fn)}
     }
     const callName = c => c.type === 'Identifier' ? c.name : (c.type === 'MemberExpression' && !c.computed && c.object.type === 'Identifier' && c.property.type === 'Identifier') ? c.object.name + '.' + c.property.name : null
     ;(function walk(n, scope) {
@@ -419,7 +1001,7 @@ globalThis.PerchSemantic = (() => {
         // this.method(): a method of the enclosing class (not overridden in a subclass we can see).
         const how = useOf(n, parents)
         const cls = enclosingClass(n, parents), m = cls && methodOf(cls, n.callee.property.name)
-        if (how && how !== 'then' && m && !m.static) checkCall(n, 'this.' + n.callee.property.name, how, fnFacts(m), lineOf(m) + 1, add, true)
+        if (how && how !== 'then' && m && !m.static) { const f = fnFacts(m), pr = returnKind(m) === 'promise'; checkCall(n, 'this.' + n.callee.property.name, how, {...f, async: f.async || pr, promiseOnly: !f.async && pr}, lineOf(m) + 1, add, true) }
       }
       if (n.type === 'CallExpression' && !n.optional) {
         const name = callName(n.callee)
@@ -428,7 +1010,7 @@ globalThis.PerchSemantic = (() => {
           const head = name.split('.')[0], d = lookup(s, head)
           if (d && d.kind === 'import') facts.uses.push({line: lineOf(n), name, how})
           const fn = !name.includes('.') && functionOf(d), f = fn && fnFacts(fn)
-          if (f) checkCall(n, name, how, f, lineOf(fn) + 1, add)
+          if (f) checkCall(n, name, how, {...f, async: f.async || returnKind(fn) === 'promise', promiseOnly: !f.async && returnKind(fn) === 'promise'}, lineOf(fn) + 1, add)
         }
       }
       for (const [, c] of children(n)) walk(c, s)
@@ -436,6 +1018,78 @@ globalThis.PerchSemantic = (() => {
 
     // 4. Data flow: a value stored and then overwritten before anything reads it.
     deadStores(ast, tree, add, lineOf)
+
+    // 5. Values along each path (flow above): Promises kept in variables, values read before they are
+    // assigned, null read as an object, comparisons that fold to a constant, division by zero.
+    const fl = flow(ast, tree, ext, {lineOf, src, returnKind, enclosingClass: n => enclosingClass(n, parents), methodOf})
+    const parentOf = n => { let p = parents.get(n); while (p && /^(TSAsExpression|TSSatisfiesExpression|TSNonNullExpression|ParenthesizedExpression)$/.test(p.type)) { n = p; p = parents.get(p) } return [p, n] }
+    const literalNode = n => { n = unwrapX(n); return n && /^(StringLiteral|NumericLiteral|BooleanLiteral|NullLiteral)$/.test(n.type) }
+    const nilNode = n => { n = unwrapX(n); return n && (n.type === 'NullLiteral' || (global(n) && n.name === 'undefined')) }
+    const shownValue = v => v.k === 'str' ? JSON.stringify(v.v) : String(v.v)
+    const reported = new Set()
+    const once = (rule, line) => { const k = rule + ':' + line; if (reported.has(k)) return false; reported.add(k); return true }
+    for (const [id, v] of fl.reads) {
+      const [p, node] = parentOf(id)
+      if (!p) continue
+      const line = lineOf(id)
+      const how = useOf(id, parents)
+      const isMember = (p.type === 'MemberExpression' && p.object === node && !p.optional) || (p.type === 'CallExpression' && p.callee === node)
+      const equality = p.type === 'BinaryExpression' && /^(===|!==|==|!=)$/.test(p.operator)
+      if (v.k === 'promise' && v.origin) {
+        const literalCompare = equality && literalNode(p.left === node ? p.right : p.left) && !nilNode(p.left === node ? p.right : p.left)
+        // promise.status = 'pending' and later reads of such fields are the thenable pattern (React and others).
+        const write = how === 'member' && (() => { const up = parents.get(p); return up && ((up.type === 'AssignmentExpression' && up.left === p) || (up.type === 'UpdateExpression')) })()
+        const decorated = how === 'member' && (/^(new Promise|Promise\.)/.test(v.origin.name) || (() => { const d = tree.refOf.get(id).decl; return d && d.refs.some(r => { const [mp] = parentOf(r.node); const up = mp && parents.get(mp); return mp && mp.type === 'MemberExpression' && up && up.type === 'AssignmentExpression' && up.left === mp }) })())
+        if ((how === 'condition' || (how === 'member' && !write && !decorated) || literalCompare) && once('promise-misuse', line)) {
+          const from = /^(new Promise|fetch|Promise\.)/.test(v.origin.name) || /\.(then|catch|finally)$/.test(v.origin.name) ? ', which is a Promise' : v.origin.async ? ', and ' + v.origin.name + ' is async (line ' + (v.origin.line + 1) + '), so ' + id.name + ' is a Promise' : ', and ' + v.origin.name + ' returns a Promise (line ' + (v.origin.line + 1) + ')'
+          add(line, 'Bug risk', 'high', 'likely', how === 'member' ? 'Property read from a Promise' : 'Promise used as a condition',
+            id.name + ' holds the result of ' + (v.origin.name === 'new Promise' ? 'new Promise()' : v.origin.name + '()') + from + (how === 'member' ? ', not the value it resolves to.' : literalCompare ? ', which never equals a plain value.' : ', which is always truthy.'),
+            how === 'member' ? 'The property is undefined, so the code after it works with the wrong value.' : 'The check always gives the same answer, whatever the function decides.',
+            'Await the call where ' + id.name + ' is set (inside an async function), or use .then().', '', 'promise-misuse')
+        }
+      } else if (v.k === 'call' && (how === 'condition' || how === 'member')) {
+        facts.uses.push({line, name: v.name, how, via: id.name, callLine: v.line})
+      } else if (v.k === 'nullish' && v.uninit) {
+        // Object fields ({ x }) and await x often pass "not set yet" on purpose; uses that throw or hand the value to a call do not.
+        const guarded = how === 'condition' || equality || (p.type === 'LogicalExpression') || (p.type === 'UnaryExpression' && p.operator === 'typeof') ||
+          (p.type === 'ObjectProperty' && p.value === node) || p.type === 'AwaitExpression' || p.type === 'ReturnStatement'
+        if (!guarded && once('uninitialized', line))
+          add(line, 'Bug risk', isMember ? 'high' : 'medium', 'likely', 'Variable used before it is assigned',
+            id.name + ' is declared without a value and nothing assigns it on any path before this line, so it is undefined here' + (isMember ? ' and reading from it throws a TypeError.' : '.'),
+            'An assignment is missing, or it happens on a path that does not lead here.', 'Assign ' + id.name + ' before this line, or give it a starting value.', '', 'uninitialized')
+      } else if (v.k === 'nullish' && isMember) {
+        const what = !('v' in v) ? 'null or undefined' : v.v === null ? 'null' : 'undefined'
+        if (once('null-dereference', line))
+          add(line, 'Bug risk', 'high', 'likely', 'Property read from ' + what,
+            id.name + ' is ' + what + ' on every path to this line, so ' + (p.type === 'CallExpression' ? 'calling it' : 'reading from it') + ' throws a TypeError.',
+            'The code after this line never runs.', 'Assign ' + id.name + ' first, or check it before use (' + id.name + '?.).', '', 'null-dereference')
+      }
+      // Reads of a "maybe null" result (a local function that returns null or undefined on some paths)
+      // are not reported: on 1.31M lines of real JavaScript most were guarded in ways this analysis does
+      // not follow (a null test kept in another variable, typeof checks, invariants). The value kind
+      // still feeds return-type propagation.
+    }
+    // Comparisons that always give the same answer because of values known along this path.
+    const typed = n => { let hit = false; (function w(x) { if (hit || !x || typeof x.type !== 'string') return; if (x.type === 'Identifier') { const d = tree.refOf.get(x) && tree.refOf.get(x).decl; if (d && d.declarator && d.declarator.id.typeAnnotation) hit = true } for (const [, c] of children(x)) w(c) })(n); return hit }
+    const hasRead = n => { let hit = false; (function w(x) { if (hit || !x || typeof x.type !== 'string') return; if (x.type === 'Identifier' && fl.reads.has(x)) hit = true; for (const [, c] of children(x)) w(c) })(n); return hit }
+    for (const [n, c] of fl.compares) {
+      const line = lineOf(n)
+      if (reported.has('constant-comparison:' + line) || alreadyConstant.has(line)) continue
+      if (!hasRead(n) || typed(n) || (literalNode(n.left) && literalNode(n.right))) continue
+      // "Always true" because an enclosing check already established the value: a redundant
+      // restatement (else if (x === 1) after if (x !== 1)), not a bug.
+      if (c.value && [c.a, c.b].some(v => v && v.nar)) continue
+      // Two named constants compared with each other: a deliberate sanity check on configuration.
+      const ids = []; (function w(x) { if (!x || typeof x.type !== 'string') return; if (x.type === 'Identifier' && fl.reads.has(x)) ids.push(x); for (const [, k] of children(x)) w(k) })(n)
+      if (ids.length >= 2 && ids.every(x => { const d = tree.refOf.get(x).decl; return d && d.kind === 'const' && d.scope.kind === 'program' })) continue
+      const p = parents.get(n)
+      if (p && p.type === 'LogicalExpression' || (p && p.type === 'UnaryExpression')) { /* still a fixed answer */ }
+      once('constant-comparison', line)
+      const known = [n.left, n.right].map(x => unwrapX(x)).find(x => x.type === 'Identifier' && fl.reads.has(x) && 'v' in (fl.reads.get(x) || {}))
+      add(line, 'Logic', 'high', 'likely', 'Condition is always ' + c.value,
+        (known ? known.name + ' is always ' + shownValue(fl.reads.get(known)) + ' here, so ' : 'The values on both sides are fixed here, so ') + src(n) + ' is always ' + c.value + '.',
+        c.value ? 'The check never stops anything.' : 'The guarded code never runs.', 'Compare the value you meant, or remove the check.', '', 'constant-comparison')
+    }
     return facts
   }
 
@@ -460,7 +1114,7 @@ globalThis.PerchSemantic = (() => {
     if ((method && !f.async) || f.generator) return
     if (f.async && (how === 'condition' || how === 'member')) {
       add(line, 'Bug risk', 'high', 'likely', how === 'condition' ? 'Promise used as a condition' : 'Property read from a Promise',
-        name + ' is async (line ' + defLine + '), so it returns a Promise' + (how === 'condition' ? ', which is always truthy.' : ', not the value it resolves to.'),
+        name + (f.promiseOnly ? ' returns a Promise (line ' + defLine + ')' : ' is async (line ' + defLine + '), so it returns a Promise') + (how === 'condition' ? ', which is always truthy.' : ', not the value it resolves to.'),
         how === 'condition' ? 'The check always passes, whatever the function decides.' : 'The property is undefined, so the code after it works with the wrong value.',
         'Add await (inside an async function), or use .then().', '', 'promise-misuse')
     } else if (!f.async && !f.returnsValue && !f.alwaysThrows && (how === 'condition' || how === 'value' || how === 'member')) {

@@ -50,7 +50,7 @@ for (const f of walk(NPM)) {
 const own = (process.env.PERCH_TS_DIRS || '').split(':').filter(Boolean)
 for (const [i, d] of own.entries()) packages.set('private project ' + (i + 1), walk(d))
 
-const CODES = {7027: 'unreachable-code', 7030: 'missing-return', 2367: 'constant-comparison', 2678: 'constant-comparison', 2801: 'promise-misuse', 1345: 'void-result'}
+const CODES = {7027: 'unreachable-code', 7030: 'missing-return', 2367: 'constant-comparison', 2678: 'constant-comparison', 2801: 'promise-misuse', 1345: 'void-result', 2454: 'uninitialized', 18047: 'null-dereference', 2531: 'null-dereference'}
 const options = {noEmit: true, strict: true, noImplicitReturns: true, allowUnreachableCode: false, noResolve: true, skipLibCheck: true, types: [],
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve, allowJs: false, noLib: false}
 
@@ -179,10 +179,35 @@ function mutate(kind, text) {
     }
     for (const k in n) { if (k === 'loc') continue; const v = n[k]; const next = /Function|ClassMethod/.test(n.type) ? n : fn; if (Array.isArray(v)) v.forEach(c => visit(c, next)); else if (v && typeof v.type === 'string') visit(v, next) }
   })(r.ast, null)
+  if (kind === 'drop-await' || kind === 'drop-init') {
+    // const x = await f() whose x is then tested or read: drop the await.
+    // let x = <expr> whose x is read as an object or passed to a call later: drop the initializer.
+    const tree = S.analyzeTree(r.ast)
+    for (const d of tree.decls) {
+      const dec = d.declarator
+      if (!dec || dec.id !== d.node || !dec.init || d.writes || d.captured) continue
+      const decl = tree.parents.get(dec)
+      // drop-init needs a declared type: without one TypeScript infers an evolving any and reports 7034, not 2454
+      if (!decl || decl.declarations.length !== 1 || (kind === 'drop-await' ? !!dec.id.typeAnnotation : !dec.id.typeAnnotation)) continue
+      const up = tree.parents.get(decl)
+      if (!up || !/^(BlockStatement|Program)$/.test(up.type)) continue
+      const uses = d.refs.filter(x => !x.write).map(x => ({x, p: tree.parents.get(x.node)}))
+      if (kind === 'drop-await' && d.kind === 'const' && dec.init.type === 'AwaitExpression') {
+        const u = uses.find(({x, p}) => p && ((p.type === 'MemberExpression' && p.object === x.node && !p.computed && !/^(then|catch|finally)$/.test(p.property.name || '')) || (p.type === 'IfStatement' && p.test === x.node) || (p.type === 'UnaryExpression' && p.operator === '!')))
+        if (u) spots.push({from: dec.init.start, to: dec.init.argument.start, line: u.x.node.loc.start.line, expect: 'promise-misuse', codes: [2801, 2339]})
+      }
+      if (kind === 'drop-init' && d.kind === 'let' && uses.length) {
+        const first = uses.slice().sort((a, b) => a.x.node.start - b.x.node.start)[0]
+        const p = first.p
+        if (p && ((p.type === 'MemberExpression' && p.object === first.x.node) || (p.type === 'CallExpression' && p.arguments.includes(first.x.node))))
+          spots.push({from: dec.id.end, to: dec.init.end, line: first.x.node.loc.start.line, expect: 'uninitialized', codes: [2454]})
+      }
+    }
+  }
   if (!spots.length) return null
   const s = spots[Math.floor(rand() * spots.length)]
   const out = s.insert ? text.slice(0, s.at) + s.insert + text.slice(s.at) : text.slice(0, s.from) + text.slice(s.to)
-  return {text: out, line: s.line, expect: s.expect}
+  return {text: out, line: s.line, expect: s.expect, codes: s.codes}
 }
 function syntaxBreak(text) {
   const lines = text.split('\n')
@@ -197,7 +222,7 @@ function syntaxBreak(text) {
   return null
 }
 const misses = []
-for (const kind of ['unreachable', 'missing-return', 'syntax']) {
+for (const kind of ['unreachable', 'missing-return', 'syntax', 'drop-await']) {
   const r = results.injected[kind] = {confirmed_by_typescript: 0, found: 0, same_line: 0, rejected: 0}
   let attempts = 0
   while (r.confirmed_by_typescript < 200 && attempts++ < 3000) {
@@ -216,8 +241,8 @@ for (const kind of ['unreachable', 'missing-return', 'syntax']) {
       continue
     }
     if (d.syntax.length) { r.rejected++; continue }
-    const code = kind === 'unreachable' ? 7027 : 7030
-    const hit = d.semantic.filter(x => x.code === code).map(x => code === 7030 ? fnStart(d.sf, x.start) : d.sf.getLineAndCharacterOfPosition(x.start).line + 1)
+    const codes = m.codes || [kind === 'unreachable' ? 7027 : 7030]
+    const hit = d.semantic.filter(x => codes.includes(x.code)).map(x => x.code === 7030 ? fnStart(d.sf, x.start) : d.sf.getLineAndCharacterOfPosition(x.start).line + 1)
     if (!hit.includes(m.line)) { r.rejected++; continue }
     r.confirmed_by_typescript++
     const ours = ourComparable(m.text, 'ts').filter(x => x.rule === m.expect).map(x => x.line)
@@ -235,6 +260,26 @@ function construct(kind, text) {
   const r = S.parse(text, 'ts')
   if (!r || !r.ast) return null
   const spots = []
+  if (kind === 'null-init' || kind === 'no-init') {
+    // let x = <expr>; immediately followed by a statement that reads x.<prop>: start x at null instead.
+    ;(function visit(n) {
+      if (!n || typeof n.type !== 'string') return
+      if (n.type === 'BlockStatement') for (let i = 0; i + 1 < n.body.length; i++) {
+        const s = n.body[i], next = n.body[i + 1]
+        if (s.type !== 'VariableDeclaration' || s.kind !== 'let' || s.declarations.length !== 1) continue
+        const dec = s.declarations[0]
+        if (dec.id.type !== 'Identifier' || !dec.init || dec.id.typeAnnotation) continue
+        const name = dec.id.name
+        let hit = null
+        ;(function f(m) { if (hit || !m || typeof m.type !== 'string' || /Function/.test(m.type)) return; if (m.type === 'MemberExpression' && !m.optional && m.object.type === 'Identifier' && m.object.name === name) hit = m; for (const k in m) { if (k === 'loc') continue; const v = m[k]; if (Array.isArray(v)) v.forEach(f); else if (v && typeof v.type === 'string') f(v) } })(next.type === 'ExpressionStatement' || next.type === 'VariableDeclaration' || next.type === 'ReturnStatement' ? next : null)
+        if (hit) spots.push(kind === 'null-init' ? {from: dec.init.start, to: dec.init.end, insert: 'null', line: hit.loc.start.line, expect: 'null-dereference'} : {from: dec.id.end, to: dec.init.end, insert: '', line: hit.loc.start.line, expect: 'uninitialized'})
+      }
+      for (const k in n) { if (k === 'loc') continue; const v = n[k]; if (Array.isArray(v)) v.forEach(visit); else if (v && typeof v.type === 'string') visit(v) }
+    })(r.ast)
+    if (!spots.length) return null
+    const s = spots[Math.floor(rand() * spots.length)]
+    return {text: text.slice(0, s.from) + s.insert + text.slice(s.to), line: s.line, expect: s.expect}
+  }
   const tree = kind === 'void-result' ? S.analyzeTree(r.ast) : null
   ;(function visit(n, inFn) {
     if (!n || typeof n.type !== 'string') return
@@ -264,7 +309,7 @@ function construct(kind, text) {
   for (const ret of [...s.rets].sort((a, b) => b.start - a.start)) out = out.slice(0, ret.start) + 'return;' + out.slice(ret.end)
   return {text: out, line: s.line, expect: s.expect}
 }
-for (const kind of ['dead-store', 'void-result']) {
+for (const kind of ['dead-store', 'void-result', 'null-init', 'no-init']) {
   const r = results.injected[kind] = {by_construction: 0, found: 0, same_line: 0}
   let attempts = 0
   while (r.by_construction < 200 && attempts++ < 4000) {

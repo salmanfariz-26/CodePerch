@@ -209,6 +209,20 @@ All 23 missed returns, read one by one (some functions were picked more than onc
 
 **Cost.** The checks themselves take 9.6 ms per 1,000 lines on the TypeScript files and 7.1 ms on the JavaScript files, parsing included. In a full review of the repository's own JavaScript (2,877 lines, warm, median of 5), the semantic step adds 45 ms (60 ms without it, 105 ms with it). Plain JavaScript files are currently parsed twice, by acorn for the syntax check and by @babel/parser for the tree.
 
+**Review fixes: data flow.** The same comparison after the data-flow pass, with three more injected mistakes. Clean code, against the compiler: 0 Promise, uninitialized, null or constant-comparison findings that the compiler doesn't also report. The first run had 39 Promise findings the compiler didn't report, all from zod's own `.catch()` method; `.catch()` now counts only on a known Promise. One uninitialized finding was a `let x!: T` declaration, now respected.
+
+| Mistake | Cases | Found on the line | Recall |
+| --- | --- | --- | --- |
+| `await` removed where the result is then tested or read (compiler confirmed, 2801 or 2339) | 82 | 43 | 52.4% |
+| `let x = expr` started at `null` right before `x.prop` | 24 | 24 | 100% |
+| `let x = expr` left without a value right before `x.prop` | 25 | 25 | 100% |
+
+The 39 missed awaits come from 9 distinct places, each injected several times: 3 await a value that isn't a call, 4 call a method on `this` or another object whose Promise type isn't visible in that file, and 2 call a local function, which is not yet explained. Imported functions are resolved only when the whole project is reviewed, which this single-file comparison doesn't do. Removing an initializer couldn't be confirmed by the compiler: on these files every candidate `let` lacks a declared type, and then TypeScript reports an implicit `any` instead.
+
+On the 1.31 million lines of real JavaScript the new checks report 32 constant comparisons, 5 uninitialized variables, 2 null reads and 1 Promise condition. Read by hand: the null reads are a module variable that is never assigned (Next.js `get-params.js`); constant comparisons include a dead `if (serverChildren !== null)` inside the `else` of the same test and an `iconMarkIndex === -1` test right after `let iconMarkIndex = -1`; one uninitialized variable is a real bug (sharp passes `sigma` to its error message while it is still undefined, where `options.sigma` was meant). Before fixes, the first run reported 290 maybe-null reads, 71 uninitialized variables and 81 Promise findings. Causes found: loop variables of `for (let k of ...)` taken as unassigned, narrowing not applied to variables of an enclosing function, properties set on a Promise (the React thenable pattern), and results that are null only sometimes but guarded in ways the analysis doesn't follow (that check was removed).
+
+**Cost.** On a fixed input of 74 files (25,560 lines: zod and mongodb TypeScript plus the repository's JavaScript), a full warm review went from 401 to 416 ms (v3.7) to 460 to 470 ms with the data-flow pass, three runs each.
+
 **Gaps.** No type inference: a Promise is recognised only from `async` on a function CodePerch can see, and values only from `const` declarations with a literal. Methods are matched only through `this.` in the same class. Imported facts work for named exports of functions, not for class methods or re-exported objects. The checks are compared with a compiler, not with real bug reports, so their value on real mistakes is not measured yet.
 
 ## Speed and size

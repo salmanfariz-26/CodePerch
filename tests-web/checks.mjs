@@ -513,6 +513,54 @@ check('semantics across files (3.7)', () => {
   files[1].text = "import {isAdmin} from './auth'\nexport async function show(id: string) {\n  if (await isAdmin(id)) return 'admin'\n  return 'user'\n}\n"
   assert.deepEqual(review(files).notes.filter(n => n.path === 'src/page.ts' && n.rule === 'promise-misuse'), [])
 })
+check('exports, data flow and values (3.7 review)', () => {
+  const at = (files, path) => review(files).notes.filter(n => n.path === path).map(n => n.rule + ':' + n.line)
+  // One function under several export names: named and default (the reported reproduction).
+  const helper = {path: 'helper.ts', text: 'export async function ready() { return true }\nexport default ready\n'}
+  assert.ok(at([helper, {path: 'main.ts', text: "import { ready } from './helper'\nif (ready()) console.log('Ready')\n"}], 'main.ts').includes('promise-misuse:2'))
+  assert.ok(at([helper, {path: 'main.ts', text: "import go from './helper'\nif (go()) console.log('Ready')\n"}], 'main.ts').includes('promise-misuse:2'))
+  // Aliases and re-exports: export {a as b} from, export * from, a re-exported import.
+  const chain = [{path: 'a.ts', text: 'export async function ready() { return true }\n'},
+    {path: 'index.ts', text: "export { ready as isReady } from './a'\nexport * from './a'\nimport { ready as r } from './a'\nexport { r as viaImport }\n"},
+    {path: 'main.ts', text: "import { isReady, ready, viaImport } from './index'\nif (isReady()) console.log(1)\nif (ready()) console.log(2)\nif (viaImport()) console.log(3)\n"}]
+  assert.deepEqual(at(chain, 'main.ts').filter(r => r.startsWith('promise')), ['promise-misuse:2', 'promise-misuse:3', 'promise-misuse:4'])
+  // export * never carries default.
+  assert.deepEqual(at([{path: 'a.ts', text: 'export default async function () { return 1 }\n'}, {path: 'i.ts', text: "export * from './a'\n"},
+    {path: 'm.ts', text: "import x from './i'\nif (x()) console.log(1)\n"}], 'm.ts').filter(r => r.startsWith('promise')), [])
+  // Promise values kept in variables (the reported reproduction), aliases, and imported functions.
+  assert.ok(at([{path: 'a.js', text: 'async function check() { return false }\nconst result = check()\nif (result) console.log("Success")\n'}], 'a.js').includes('promise-misuse:3'))
+  const flowFiles = [{path: 'h.ts', text: 'export async function load() { return {ok: 1} }\n'},
+    {path: 'm.ts', text: "import {load} from './h'\nasync function check() { return false }\nexport function f() {\n  const r = check()\n  const r2 = r\n  if (!r2) return 1\n  const data = load()\n  return data.ok\n}\n"}]
+  assert.deepEqual(at(flowFiles, 'm.ts').filter(r => r.startsWith('promise')), ['promise-misuse:6', 'promise-misuse:8'])
+  // Resolved, overwritten or ambiguous values are not reported.
+  assert.deepEqual(at([{path: 'a.ts', text: ['async function check() { return false }', 'export async function f(c: boolean, o: any) {',
+    '  const a = await check()', '  if (a) return 1', '  let b = check()', '  b = o', '  if (b) return 2', '  const x = c ? check() : null', '  if (x) return 3',
+    '  let y = check()', '  y = await y', '  if (y) return 4', '  const z = check()', '  z.then(v => v)', '  return Promise.all([z])', '}'].join('\n')}], 'a.ts').filter(r => r.startsWith('promise')), [])
+  // .catch() on something that isn't a Promise (a schema library's own method).
+  assert.deepEqual(at([{path: 'a.ts', text: 'export function f(z: any) {\n  const s = z.string().catch("x")\n  return s.parse(1)\n}\n'}], 'a.ts').filter(r => r.startsWith('promise')), [])
+  // Return types: a declared Promise<T> counts without async.
+  assert.ok(at([{path: 'a.ts', text: 'function load(): Promise<number> { return Promise.resolve(1) }\nexport function g() {\n  if (load()) return 1\n  return 0\n}\n'}], 'a.ts').includes('promise-misuse:3'))
+  // Uninitialized: no path assigns it; loop variables, closures, try and definite assignment are fine.
+  const one = text => at([{path: 'a.ts', text}], 'a.ts').filter(r => /uninit|null-deref|constant/.test(r))
+  assert.deepEqual(one('export function f(a: number[]) {\n  let total\n  for (const x of a) console.log(x)\n  return total.toFixed(2)\n}\n'), ['uninitialized:4'])
+  assert.deepEqual(one('export function f(a: boolean) {\n  let t\n  if (a) t = 1\n  else t = 2\n  return t.toFixed(2)\n}\n'), [])
+  assert.deepEqual(one('export function f(g: any) {\n  let r\n  try { r = g() } catch { return 0 }\n  return r.x\n}\n'), [])
+  assert.deepEqual(one('export function f(g: any) {\n  let done\n  g(() => { done = 1 })\n  return String(done)\n}\n'), [])
+  assert.deepEqual(one('export function f(o: any) {\n  for (let k in o) setTimeout(() => console.log(o[k]))\n  let t!: number\n  return t.toFixed()\n}\n'), [])
+  assert.deepEqual(one('export function f(o: any) {\n  let props\n  return {props, o}\n}\n'), [], 'an object field may pass "not set yet" on purpose')
+  // Null: definitely null on this path, including after a strict null check; reassigned or narrowed is fine.
+  assert.deepEqual(one('export function f() {\n  let node = null\n  return node.value\n}\n'), ['null-dereference:3'])
+  assert.deepEqual(one('export function f(n: any) {\n  if (n === null) {\n    return n.value\n  }\n  return 0\n}\n'), ['null-dereference:3'])
+  assert.deepEqual(one('export function f(xs: number[]) {\n  let best = null\n  for (const x of xs) if (!best || x > best.v) best = {v: x}\n  return best ? best.v : 0\n}\n'), [])
+  assert.deepEqual(one('export function f(n: any) {\n  let x = null\n  if (n) x = {a: 1}\n  if (!x) return 0\n  return x.a\n}\n'), [])
+  // Constant folding and branch-sensitive values.
+  assert.deepEqual(one('export function f() {\n  const secs = 60 * 60\n  if (secs === 3601) return 1\n  return 0\n}\n'), ['constant-comparison:3'])
+  assert.deepEqual(one("export function f(mode: string) {\n  if (mode === 'a') {\n    if (mode === 'b') return 1\n  }\n  return 0\n}\n"), ['constant-comparison:3'])
+  assert.deepEqual(one('export function f(b: number) {\n  if (b !== 37) return 1\n  else if (b === 37) return 2\n  return 0\n}\n'), [], 'restating an earlier check is not a bug')
+  assert.deepEqual(one('export function f() {\n  let i = 0\n  while (i < 10) i++\n  if (i === 10) return 1\n  return 0\n}\n'), [])
+  assert.deepEqual(one('export function f(a: number[]) {\n  let first = true\n  for (const x of a) if (first === true) first = false\n  return 0\n}\n'), [])
+  assert.deepEqual(one('const A = 30\nconst B = 60\nif (A > B) throw new Error("bad config")\n'), [], 'two named constants: a deliberate check')
+})
 check('robust on hostile input', () => {
   const long = 'x = ' + ' '.repeat(15000) + '\n' + 'y'.repeat(1700) + '(\n'
   const t = performance.now(); findings('a.py', long); findings('a.js', long); assert.ok(performance.now() - t < 500)

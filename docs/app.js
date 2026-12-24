@@ -46,10 +46,12 @@ const explain={confirmed:'The language or runtime rejects this. It is not a matt
   possible:'Worth a look. Context this review cannot see may make it fine.'}
 // Dismissals persist in this browser only, as hashes of file, rule and line text.
 const digest=t=>{let h=0x811c9dc5;for(let i=0;i<t.length;i++)h=Math.imul(h^t.charCodeAt(i),0x01000193);return (h>>>0).toString(36)}
-// Dismissals are kept by fingerprint (file, rule, enclosing function, code, occurrence). Keys from
-// before 3.5.1 could match two findings at once, so they are not carried over.
-function stored(){try{localStorage.removeItem('perch-dismissed');return new Set(JSON.parse(localStorage.getItem('perch-dismissed-v2')||'[]'))}catch{return new Set()}}
-function persist(){try{localStorage.setItem('perch-dismissed-v2',JSON.stringify([...muted].slice(-2000)))}catch{}}
+// Dismissals are kept per workspace: the workspace id (random per folder, 'demo', or a session id)
+// plus the finding's fingerprint hash (file, rule, enclosing function, code, occurrence). Session
+// workspaces (pasted code, selected files) are never saved, so a dismissal there can't reach another
+// project. Older keys had no workspace and could belong to any project, so they are not carried over.
+function stored(){try{localStorage.removeItem('perch-dismissed');localStorage.removeItem('perch-dismissed-v2');return new Set(JSON.parse(localStorage.getItem('perch-dismissed-v3')||'[]'))}catch{return new Set()}}
+function persist(){try{localStorage.setItem('perch-dismissed-v3',JSON.stringify([...muted].filter(k=>!k.startsWith(PerchFeedback.SESSION)).slice(-2000)))}catch{}}
 let handle=null, cache=new Map(), epoch=0, worker, busy=false, paused=false, pip=null
 let notes=[], sources=[], muted=stored(), ideas=false, active='', visible=[], request=0
 // Feedback stays in this browser: rule names, counts and fingerprint hashes, never code (docs/feedback.js).
@@ -85,7 +87,7 @@ async function folderId(dir){
   }finally{db.close()}
 }
 const key=n=>n.id||digest(JSON.stringify([n.path,n.line,n.title]))  // selection and navigation
-const mark=n=>n.fingerprint||key(n)  // dismissal
+const mark=n=>project()+'\u0001'+(n.fingerprint||key(n))  // dismissal, scoped to this workspace
 function notice(message=''){$('notice').textContent=message;$('notice').hidden=!message}
 function navigate(dir){
   if(!visible.length)return

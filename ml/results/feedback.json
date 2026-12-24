@@ -4,20 +4,20 @@
  "reviews_per_user": 15,
  "top": 8,
  "projects": 441,
- "findings": 7708,
+ "findings": 7706,
  "rules": 50,
  "results": {
   "engine order (baseline)": {
-   "ndcg_first_review": 0.8046,
+   "ndcg_first_review": 0.8044,
    "ndcg_review_5": 0.8053,
    "ndcg_review_15": 0.7982,
    "ndcg_reviews_2_to_15": 0.8024,
-   "ndcg_reviews_2_to_15_ci95": 0.0077,
+   "ndcg_reviews_2_to_15_ci95": 0.0078,
    "top5_usefulness_reviews_2_to_15": 0.6626,
    "important_pushed_out_of_top8": "0 of 9187"
   },
   "vote ratio per rule": {
-   "ndcg_first_review": 0.8046,
+   "ndcg_first_review": 0.8044,
    "ndcg_review_5": 0.8603,
    "ndcg_review_15": 0.8735,
    "ndcg_reviews_2_to_15": 0.8591,
@@ -26,36 +26,36 @@
    "important_pushed_out_of_top8": "0 of 9187"
   },
   "Beta posterior per rule": {
-   "ndcg_first_review": 0.8046,
+   "ndcg_first_review": 0.8044,
    "ndcg_review_5": 0.86,
    "ndcg_review_15": 0.8709,
    "ndcg_reviews_2_to_15": 0.8587,
    "ndcg_reviews_2_to_15_ci95": 0.0059,
-   "top5_usefulness_reviews_2_to_15": 0.718,
+   "top5_usefulness_reviews_2_to_15": 0.7179,
    "important_pushed_out_of_top8": "0 of 9187"
   },
   "Beta posterior, rule + kind (shipped, docs/feedback.js)": {
-   "ndcg_first_review": 0.8046,
+   "ndcg_first_review": 0.8044,
    "ndcg_review_5": 0.8647,
    "ndcg_review_15": 0.8767,
-   "ndcg_reviews_2_to_15": 0.8623,
+   "ndcg_reviews_2_to_15": 0.8624,
    "ndcg_reviews_2_to_15_ci95": 0.0059,
    "top5_usefulness_reviews_2_to_15": 0.7222,
    "important_pushed_out_of_top8": "0 of 9187"
   },
   "Thompson sampling, rule + kind": {
-   "ndcg_first_review": 0.8069,
-   "ndcg_review_5": 0.8505,
-   "ndcg_review_15": 0.8728,
-   "ndcg_reviews_2_to_15": 0.8556,
+   "ndcg_first_review": 0.8043,
+   "ndcg_review_5": 0.8521,
+   "ndcg_review_15": 0.872,
+   "ndcg_reviews_2_to_15": 0.8551,
    "ndcg_reviews_2_to_15_ci95": 0.006,
-   "top5_usefulness_reviews_2_to_15": 0.7155,
+   "top5_usefulness_reviews_2_to_15": 0.7149,
    "important_pushed_out_of_top8": "0 of 9187"
   },
   "online logistic regression": {
-   "ndcg_first_review": 0.8046,
+   "ndcg_first_review": 0.8044,
    "ndcg_review_5": 0.8527,
-   "ndcg_review_15": 0.8651,
+   "ndcg_review_15": 0.8652,
    "ndcg_reviews_2_to_15": 0.855,
    "ndcg_reviews_2_to_15_ci95": 0.006,
    "top5_usefulness_reviews_2_to_15": 0.7154,
@@ -64,28 +64,28 @@
  },
  "paired_ndcg_reviews_2_to_15": {
   "shipped minus engine order (baseline)": {
-   "mean": 0.0599,
+   "mean": 0.06,
    "ci95": 0.0059,
-   "users_better": 277,
-   "users_worse": 23
+   "users_better": 278,
+   "users_worse": 22
   },
   "shipped minus vote ratio per rule": {
-   "mean": 0.0032,
+   "mean": 0.0033,
    "ci95": 0.0026,
    "users_better": 176,
    "users_worse": 123
   },
   "shipped minus Beta posterior per rule": {
-   "mean": 0.0036,
+   "mean": 0.0037,
    "ci95": 0.0026,
    "users_better": 178,
    "users_worse": 120
   },
   "shipped minus Thompson sampling, rule + kind": {
-   "mean": 0.0067,
+   "mean": 0.0072,
    "ci95": 0.0029,
-   "users_better": 195,
-   "users_worse": 105
+   "users_better": 200,
+   "users_worse": 100
   },
   "shipped minus online logistic regression": {
    "mean": 0.0073,
