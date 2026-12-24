@@ -20,7 +20,7 @@ import {readFileSync, writeFileSync, existsSync} from 'node:fs'
 import {createRequire} from 'node:module'
 const ROOT = new URL('../../', import.meta.url).pathname
 globalThis.acorn = createRequire(import.meta.url)('../../docs/vendor/acorn.js')
-for (const f of ['pairs', 'model', 'structure', 'project', 'engine', 'feedback']) await import('../../docs/' + f + '.js')
+for (const f of ['pairs', 'model', 'structure', 'project', 'vendor/babel-parser', 'semantic', 'engine', 'feedback']) await import('../../docs/' + f + '.js')
 const F = globalThis.PerchFeedback
 
 const args = process.argv.slice(2)

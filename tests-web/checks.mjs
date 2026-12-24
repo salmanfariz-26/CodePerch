@@ -8,6 +8,8 @@ import '../docs/pairs.js'
 import '../docs/model.js'
 import '../docs/structure.js'
 import '../docs/project.js'
+import '../docs/vendor/babel-parser.js'
+import '../docs/semantic.js'
 import '../docs/engine.js'
 import '../docs/scope.js'
 import '../docs/demo.js'
@@ -466,6 +468,50 @@ check('incremental', () => {
   r = s.review([a, b]); assert.equal(r.analyzed, 0); assert.equal(r.reused, 2)
   r = s.review([a, {path: 'b.py', text: 'x = 2'}]); assert.equal(r.analyzed, 1)
   assert.equal(r.notes.length, 1)
+})
+check('semantics on the syntax tree (3.7)', () => {
+  const rules = (path, text) => findings(path, text).map(n => n.rule + ':' + n.line)
+  // TypeScript, TSX and JSX syntax goes through the real parser.
+  assert.ok(rules('a.ts', 'function f(x: number {\n  return x\n}\n').some(r => r.startsWith('js-syntax:')))
+  assert.ok(!rules('a.tsx', 'export const A = (p: {n: number}) => <div>{p.n}</div>\n').some(r => r.startsWith('js-syntax')))
+  assert.ok(rules('a.tsx', 'export const A = () => <div><span></div>\n').some(r => r.startsWith('js-syntax:')))
+  // JSX inside a .js file is common in React projects and is not an error.
+  assert.ok(!rules('App.js', 'export default function App() {\n  return <main className="x">hi</main>\n}\n').some(r => r.startsWith('js-syntax')))
+  assert.ok(rules('bad.js', 'function f( {\n}\n').some(r => r.startsWith('js-syntax')))
+  // Control flow.
+  assert.ok(rules('a.js', 'function f(x) {\n  return x\n  console.log(x)\n}\n').includes('unreachable-code:3'))
+  assert.ok(rules('a.ts', 'export function sign(x: number): number {\n  if (x > 0) return 1\n  if (x < 0) return -1\n}\n').includes('missing-return:4'))
+  // Intended shapes stay quiet: a search loop, assertNever, an exhaustive switch over a union.
+  assert.deepEqual(rules('a.ts', 'export function find(xs: number[]): number {\n  for (const x of xs) if (x > 1) return x\n}\n').filter(r => r.startsWith('missing')), [])
+  assert.deepEqual(rules('a.ts', "type K = 'a' | 'b'\nexport function g(k: K): number {\n  switch (k) {\n    case 'a': return 1\n    case 'b': return 2\n  }\n}\n").filter(r => r.startsWith('missing')), [])
+  assert.deepEqual(rules('a.js', 'function f(x) {\n  if (x) return 1\n}\n').filter(r => r.startsWith('missing')), [], 'plain JavaScript returns undefined on purpose')
+  // Try with finally and no catch completes only if its block does.
+  assert.ok(rules('a.js', 'function f(g) {\n  try { return g() } finally { g() }\n  g()\n}\n').includes('unreachable-code:3'))
+  // Values: a constant compared with a different literal, a value overwritten unread.
+  assert.ok(rules('a.js', "export function f() {\n  const mode = 'dark'\n  if (mode === 'light') return 1\n  return 2\n}\n").includes('constant-comparison:3'))
+  assert.ok(rules('a.js', 'export function f(a) {\n  let n = a.length\n  n = a.size\n  return n\n}\n').includes('dead-store:2'))
+  assert.deepEqual(rules('a.js', 'export function f(a) {\n  let n = void 0\n  n = a.size\n  return n\n}\n').filter(r => r.startsWith('dead')), [], 'void 0 is a placeholder')
+  // Return types: an async result used as a condition, a function that returns nothing used as a value.
+  assert.ok(rules('a.js', 'async function ok() { return true }\nexport async function f() {\n  if (ok()) return 1\n  return 2\n}\n').includes('promise-misuse:3'))
+  assert.ok(rules('a.js', 'function log(x) { console.log(x) }\nexport function f() {\n  const y = log(1)\n  return y\n}\n').includes('void-result:3'))
+  assert.deepEqual(rules('a.js', 'function* gen() { yield 1 }\nexport function f() {\n  const it = gen()\n  return it\n}\n').filter(r => r.startsWith('void')), [], 'a generator returns an iterator')
+  assert.ok(rules('a.ts', 'class A {\n  async ready() { return true }\n  run() {\n    if (this.ready()) return 1\n    return 0\n  }\n}\n').includes('promise-misuse:4'))
+  // Python: code after return, checked by indentation inside the same block.
+  assert.ok(rules('a.py', 'def f(x):\n    return x\n    print(x)\n').includes('unreachable-code:3'))
+  assert.deepEqual(rules('a.py', 'def f(x):\n    if x:\n        return 1\n    return 2\n').filter(r => r.startsWith('unreach')), [])
+  assert.deepEqual(rules('a.py', 'def old():\n    raise DeprecationWarning("gone")\n    pass\n').filter(r => r.startsWith('unreach')), [], 'a lone pass is filler')
+})
+check('semantics across files (3.7)', () => {
+  const files = [
+    {path: 'src/auth.ts', text: 'export async function isAdmin(id: string) {\n  return id === "root"\n}\nexport function audit(id: string) {\n  console.log(id)\n}\n'},
+    {path: 'src/page.ts', text: "import {isAdmin, audit} from './auth'\nexport function show(id: string) {\n  if (isAdmin(id)) return 'admin'\n  const entry = audit(id)\n  return entry\n}\n"},
+  ]
+  const notes = review(files).notes.filter(n => n.path === 'src/page.ts').map(n => n.rule + ':' + n.line)
+  assert.ok(notes.includes('promise-misuse:3'), notes.join(' '))
+  assert.ok(notes.includes('void-result:4'), notes.join(' '))
+  // Awaited, nothing to report.
+  files[1].text = "import {isAdmin} from './auth'\nexport async function show(id: string) {\n  if (await isAdmin(id)) return 'admin'\n  return 'user'\n}\n"
+  assert.deepEqual(review(files).notes.filter(n => n.path === 'src/page.ts' && n.rule === 'promise-misuse'), [])
 })
 check('robust on hostile input', () => {
   const long = 'x = ' + ' '.repeat(15000) + '\n' + 'y'.repeat(1700) + '(\n'

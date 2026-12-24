@@ -122,6 +122,7 @@ globalThis.PerchStructure = (() => {
     /^\s*(?:(?:public|private|protected|static|async|override|readonly|get|set)\s+)*\*?([\w$]+)\s*(?:<[^>]*>)?\([^;]*\)\s*(?::\s*[^{;]+)?\{\s*$/,
   ]
   const JAVA_FN = /^\s*(?:@\w+\s+)*(?:(?:public|private|protected|static|final|synchronized|abstract|default|native)\s+)*(?:<[^>]*>\s*)?(?:[\w$.]+(?:<[^;{}()]*>)?(?:\[\])*\s+)?([\w$]+)\s*\([^;]*\)\s*(?:throws\s+[\w$.,\s]+)?\{\s*$/
+  const opens = /\{\s*$/
   const NOT_FN = new Set('if for while switch catch return function new else do try synchronized with'.split(' '))
   function findFunctions(lines, lang, py, close) {
     const fns = []
@@ -130,6 +131,9 @@ globalThis.PerchStructure = (() => {
       if (lang === 'py') { const m = /^\s*(?:async\s+)?def\s+(\w+)/.exec(l); if (m) name = m[1] }
       else if (lang === 'java') { const m = JAVA_FN.exec(l); if (m && !NOT_FN.has(m[1]) && !/=|\bnew\b|\breturn\b/.test(l)) name = m[1] }
       else for (const re of JS_FN) {
+        // The second and third patterns end in "{": test that first, since on long lines that do not
+        // end in "{" the second one backtracks for a long time (hundreds of ms on one large file).
+        if (re !== JS_FN[0] && !opens.test(l)) continue
         const m = re.exec(l)
         if (m && !NOT_FN.has(m[1]) && !/^\s*(?:\}|else\b)/.test(l)) { name = m[1]; break }
       }

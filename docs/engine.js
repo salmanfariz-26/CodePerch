@@ -155,7 +155,14 @@ globalThis.PerchEngine = (() => {
     for (const sourceType of ext === 'cjs' ? ['script'] : ['module', 'script']) {
       try { acorn.parse(text, {...options, sourceType}); return null } catch (e) { first = first || e }
     }
+    // React projects put JSX in .js files: if the JSX-aware parser reads it cleanly, it is not an error.
+    if (globalThis.PerchSemantic && globalThis.babelParser && /<[A-Za-z>]/.test(text) && !PerchSemantic.syntaxError(text, 'jsx')) return null
     return {line: first.loc ? first.loc.line : 1, message: String(first.message).replace(/\s*\(\d+:\d+\)$/, '')}
+  }
+  // TypeScript, TSX and JSX: @babel/parser through docs/semantic.js, when it is loaded.
+  function tsSyntax(text, ext) {
+    if (!globalThis.PerchSemantic || !globalThis.babelParser || !/^(ts|tsx|jsx)$/.test(ext)) return null
+    return PerchSemantic.syntaxError(text, ext)
   }
 
   // ---- Python names, for argument-count and misspelling checks
@@ -269,11 +276,12 @@ globalThis.PerchEngine = (() => {
         'Python refuses to run a file with a syntax error, so nothing in it runs.', e.action, '', 'python-syntax')
       syntaxOk = !errors.length
     } else if (js) {
-      const e = jsSyntax(text, ext)
+      const e = jsSyntax(text, ext) || tsSyntax(text, ext)
       if (e) {
         syntaxOk = false
-        add(Math.min(e.line, raw.length) - 1, 'Error', 'high', 'confirmed', 'Syntax error', 'The JavaScript parser stopped here: ' + e.message + '.',
-          'The file will not load, so none of its code runs.', 'Fix the code at or just before this position.', '', 'js-syntax')
+        const which = /^tsx?$/.test(ext) ? 'TypeScript' : ext === 'jsx' ? 'JSX' : 'JavaScript'
+        add(Math.min(e.line, raw.length) - 1, 'Error', 'high', 'confirmed', 'Syntax error', 'The ' + which + ' parser stopped here: ' + e.message + '.',
+          which === 'TypeScript' ? 'The compiler rejects the file, so it will not build.' : 'The file will not load, so none of its code runs.', 'Fix the code at or just before this position.', '', 'js-syntax')
       }
     }
 
@@ -562,6 +570,14 @@ globalThis.PerchEngine = (() => {
       for (const n of PerchStructure.analyze(lines, raw, py ? 'py' : java ? 'java' : 'js'))
         add(n.line, n.kind, n.severity, n.certainty, n.title, n.reason, n.why, n.action, n.suggestion, n.rule)
     }
+    // Semantics on a real syntax tree (docs/semantic.js): reachability, missing returns, constant
+    // values, async and void results, values overwritten unread. Facts about exported functions go
+    // to the project summary for checks across files.
+    if (globalThis.PerchSemantic && syntaxOk) {
+      if (js && globalThis.babelParser && text.length <= 400000) {
+        try { notes.facts = PerchSemantic.analyzeJs(text, ext, add) } catch { notes.facts = null }
+      } else if (py) PerchSemantic.analyzePython(lines, add)
+    }
     return notes
   }
 
@@ -653,6 +669,7 @@ globalThis.PerchEngine = (() => {
           const fileNotes = analyzeFile(path, text)
           const broken = fileNotes.some(n => n.rule === 'python-syntax' || n.rule === 'js-syntax')
           const summary = globalThis.PerchProject && !broken ? PerchProject.summarize(path, lines, raw) : null
+          if (summary && fileNotes.facts) summary.facts = fileNotes.facts
           entry = {h, notes: fileNotes, blocks, summary}
           cache.set(path, entry)
           analyzed++

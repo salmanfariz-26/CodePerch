@@ -173,24 +173,64 @@ Paired differences (shipped minus other, same users, reviews 2 to 15):
 
 No method pushed a pinned finding (confirmed or high severity) out of the top 8: 0 of 9,221 cases. Weights are recomputed from the stored votes, so undo is exact. At the 3,000-vote cap: ranking 400 findings 0.58 ms p50 (1.25 ms p95), explanations 0.57 ms, recording a vote 0.39 ms; the stored state is 238 KB. With 300 votes: 0.05 ms and 24 KB. `feedback.js` is 8.4 KB.
 
+## Semantics on the syntax tree (3.7)
+
+The new checks in `docs/semantic.js` were compared with two references that are never shipped: the TypeScript 5.9.3 compiler (strict, `noImplicitReturns`, `allowUnreachableCode: false`, one program per package) and Python's own `ast`. Files: 466 TypeScript files (108,528 lines) from 16 packages installed in a local project, and 2,581 real Python files (1.39 million lines) from the corpus. Results in `ml/results/semantic.json` and `semantic_py.json`.
+
+**Syntax.** No false syntax errors: @babel/parser and the compiler agreed on all 466 clean files (0 errors from either). On 200 syntax errors injected into real files and confirmed by the compiler, CodePerch found all 200, 181 of them (90.5%) within one line of the compiler's position.
+
+**Clean code, against the compiler.** Findings on unchanged files, compared line by line with the matching compiler diagnostics (7027 unreachable, 7030 not all paths return, 2367 and 2678 no overlap, 2801 and 1345 Promise and void checks):
+
+| Check | Both | CodePerch only | Compiler only |
+| --- | --- | --- | --- |
+| Unreachable code | 1 | 0 | 0 |
+| Missing return | 0 | 0 | 1 |
+| Constant comparison | 0 | 0 | 0 |
+| Promise misuse | 0 | 0 | 0 |
+| Result of a function that returns nothing | 0 | 0 | 0 |
+
+The first version reported 21 missing returns the compiler didn't. Reading them gave two bugs and three intended shapes: a try with `finally` and no `catch` was treated as completing even when its block always returned, callbacks with early `return f()` exits are used for their effects, search loops at the end of a function mean "not found", a final `assertNever(x)` never returns, and in TypeScript a switch with no default whose cases all return is exhaustive over a union type. Fixing and excluding these removed all 21. The remaining compiler-only case is a function whose declared return type includes `undefined`, which the compiler still flags and CodePerch accepts. The same comparison including the author's own TypeScript projects (654 files, 127,629 lines; counts only, no code or paths kept) gave the same table.
+
+**Injected mistakes.** Each is placed in a real file. For the first two, a mutation counts only if the compiler then reports it on that line; the last two have no compiler check, so they are built so that the mistake is certain.
+
+| Mistake | Cases | Found on the line | Recall |
+| --- | --- | --- | --- |
+| Statement after return or throw (compiler confirmed) | 200 | 200 | 100% |
+| Last return of a value-returning function removed (compiler confirmed) | 126 | 103 | 81.7% |
+| `let x = expr;` followed by a new `x = expr;` (dead store) | 200 | 179 | 89.5% |
+| All value returns of a local function emptied, result used (void result) | 115 | 101 | 87.8% |
+| Python: statement after return, raise, continue or break (`ast` confirmed) | 300 | 300 | 100% |
+
+All 23 missed returns, read one by one (some functions were picked more than once), are in the shapes excluded above: callbacks with an early `return f()` (15 cases in two files) and functions that end in a loop once the last return is removed (8, in two functions). Excluding the end-of-function loop cost 6 points of recall (88.1% without it) and saved 2 false alarms on clean code, measured before the switch exclusion was added. All 21 missed dead stores are variables that a closure reads later, which CodePerch treats as a possible read at any time. For void results, CodePerch reported the emptied function in all 115 files, but in 14 not at the call the test expected; why is not yet explained (a reduced copy of one of those files reports both calls).
+
+**Python against `ast`.** 34 unreachable statements on clean files agree with `ast`, 0 are CodePerch only, and 8 are `ast` only: 2 are a lone `pass` after a `raise` (skipped on purpose), 3 are string literals after a `return` (the engine masks strings, so it never sees them; they hold commented-out text), and 3 are not yet explained.
+
+**Real JavaScript, read by hand.** The JS checks were run on 11,283 JavaScript files (1.31 million lines) in the same local `node_modules` and every finding was read. Missing returns are not checked in plain JavaScript: an early version gave 1,385 there, mostly intended `undefined`. Generators were excluded from the void-result check (7 false alarms), and `var r = void 0` stopped counting as a dead store. What remains: 17 unreachable statements (the 9 read in detail are correct: 8 copies of one bundled scheduler with code after a labelled break, and a switch whose every case returns or throws), 4 constant comparisons (correct: a template file compares a placeholder constant that the build replaces) and 1 Promise used as a condition (`!pathExists(...)` without `await` in a bundled test-runner chunk, a real bug).
+
+**Cost.** The checks themselves take 9.6 ms per 1,000 lines on the TypeScript files and 7.1 ms on the JavaScript files, parsing included. In a full review of the repository's own JavaScript (2,877 lines, warm, median of 5), the semantic step adds 45 ms (60 ms without it, 105 ms with it). Plain JavaScript files are currently parsed twice, by acorn for the syntax check and by @babel/parser for the tree.
+
+**Gaps.** No type inference: a Promise is recognised only from `async` on a function CodePerch can see, and values only from `const` declarations with a literal. Methods are matched only through `this.` in the same class. Imported facts work for named exports of functions, not for class methods or re-exported objects. The checks are compared with a compiler, not with real bug reports, so their value on real mistakes is not measured yet.
+
 ## Speed and size
 
 Script: `node ml/benchmark.mjs [--base <git ref>]` (results in `benchmark.json`). Input: 26 real Python and Java files, 10,498 lines. Medians of 5 processes × 7 runs. Machine: Apple M5, 10 cores, 16 GB, Node 26.5, macOS. The baseline engine is loaded from git (v0.2, commit fbf9d89, by default; the 3.3 column comes from `--base` at the 3.3 merge).
 
-| | v0.2 | 3.3 | 3.4 | 3.5 | 3.5.1 |
-| --- | --- | --- | --- | --- | --- |
-| Cold start: new process, load scripts, first review | 29 ms | 33 ms | 34 ms | 35 ms | 36 ms |
-| of which script load | 0.6 ms | 1.2 ms | 1.5 ms | 2.1 ms | 2.3 ms |
-| Warm review, 10,498 lines | 6.7 ms | 23 ms | 34 ms | 39 ms | 39 ms |
-| Re-review after one file changed | n/a (always full) | 0.9 ms | 1.5 ms | 1.1 ms | **1.4 to 1.9 ms** (1 analysed, 25 reused) |
-| Findings on this input | 3 | 20 | 27 | 27 | 27 |
+| | v0.2 | 3.3 | 3.4 | 3.5 | 3.5.1 | 3.7 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Cold start: new process, load scripts, first review | 29 ms | 33 ms | 34 ms | 35 ms | 36 ms | 41 to 44 ms |
+| of which script load | 0.6 ms | 1.2 ms | 1.5 ms | 2.1 ms | 2.3 ms | 9.0 to 9.9 ms (with both parsers) |
+| Warm review, 10,498 lines | 6.7 ms | 23 ms | 34 ms | 39 ms | 39 ms | 39 to 41 ms |
+| Re-review after one file changed | n/a (always full) | 0.9 ms | 1.5 ms | 1.1 ms | **1.4 to 1.9 ms** (1 analysed, 25 reused) | 1.35 to 1.55 ms |
+| Findings on this input | 3 | 20 | 27 | 27 | 27 | 27 |
 | Model inference, features + score per pair | | 9.5 µs | 9.6 µs | |
+
+This input is Python and Java, so the 3.7 column shows the cost of loading the parsers (the benchmark loads both; the app loads them only for JavaScript or TypeScript files) and not of the new checks, which are measured above. On the repository's own JavaScript, v3.6 and 3.7 were run on the same 2,877 lines in the same process setup: 300 to 321 ms for v3.6 and 104 to 107 ms for 3.7 (warm, median of 5, three runs each), because of the `structure.js` pattern fix.
 
 Timings vary by a few milliseconds between runs. The 3.4 structure pass costs about 0.8 ms per 1,000 lines on the full corpus.
 
 Node's own start-up is about 27 ms of each cold start. Heap figures move with garbage collection and are indicative only.
 
-Download size of the review code: v0.2 10.7 KB; 3.3 engine 50.8 KB + pairs 11.2 KB + model 3.6 KB; 3.4 adds structure.js, 31.4 KB; 3.5 adds project.js, 43.6 KB (66.5 KB in 3.5.1 with the scope reader, binder and JS shadow ranges). The JavaScript parser (acorn 8.19.2, 248.5 KB unminified) is loaded only when a `.js`, `.mjs` or `.cjs` file is reviewed.
+Download size of the review code: v0.2 10.7 KB; 3.3 engine 50.8 KB + pairs 11.2 KB + model 3.6 KB; 3.4 adds structure.js, 31.4 KB; 3.5 adds project.js, 43.6 KB (66.5 KB in 3.5.1 with the scope reader, binder and JS shadow ranges). The JavaScript parser (acorn 8.19.2, 248.5 KB unminified) is loaded only when a `.js`, `.mjs` or `.cjs` file is reviewed. 3.7 adds semantic.js, 35.5 KB, and @babel/parser 7.29.8, 513.4 KB unminified, loaded only when a JavaScript or TypeScript file is reviewed.
 
 **What changed and why it is still fast.** 3.3 runs many more checks, which is why a full review costs 3.5 times as much. In the app that full cost is paid once: the worker stays alive and keeps a per-file cache keyed by a content hash, so while you edit, only the changed file is analysed again. The Mac app keeps one JavaScriptCore context for the same reason.
 
@@ -201,7 +241,9 @@ ml/.venv/bin/python ml/pipeline/eval_rules.py
 ml/.venv/bin/python ml/pipeline/verify_argcount.py
 ml/.venv/bin/python ml/pipeline/eval_structure.py
 ml/.venv/bin/python ml/pipeline/eval_project.py
+ml/.venv/bin/python ml/pipeline/eval_semantic_py.py
+PERCH_NPM=<node_modules with typescript> node ml/pipeline/eval_semantic.mjs
 node ml/benchmark.mjs
 ```
 
-Both need the fetched corpus (see [README.md](README.md#reproduce)). Without it, `benchmark.mjs` falls back to the repository's own JavaScript and says so in its output.
+`eval_semantic.mjs` reads TypeScript sources from an installed `node_modules` (set `PERCH_NPM`), and `PERCH_TS_DIRS` adds your own projects, reported as counts only. The others need the fetched corpus (see [README.md](README.md#reproduce)). Without it, `benchmark.mjs` falls back to the repository's own JavaScript and says so in its output.

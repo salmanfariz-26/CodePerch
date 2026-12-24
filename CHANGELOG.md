@@ -1,5 +1,36 @@
 # Changelog
 
+## 3.7
+
+Checks that read a real syntax tree, in the browser and the Mac app.
+
+### Syntax
+
+- TypeScript, TSX and JSX files now get a syntax check through @babel/parser 7.29.8 (MIT), as plain JavaScript already did through acorn. The finding names the parser, and TypeScript errors say the file won't build.
+- JSX inside a `.js` file, common in React projects, is no longer reported as a syntax error.
+
+### Semantics (`docs/semantic.js`)
+
+The parser's tree gives scopes, every reference to every declaration and which statements can be reached. From that:
+
+- **Unreachable code**: a statement after return, throw, break or continue, or after an if/else, switch or try whose every path leaves. Python too, by block indentation (a lone `pass` after the exit is ignored).
+- **Missing return** (TypeScript): a function that returns a value on some paths and falls off the end on others. Shapes that are usually meant are left alone: a search loop as the last statement, a last call such as `assertNever(x)`, a switch without default whose cases all return (exhaustive over a union), early `return f()` exits in callbacks, and functions whose declared type allows undefined. Plain JavaScript returns undefined on purpose too often, so it isn't checked there.
+- **Constant comparison**: a `const` that holds a literal, compared with a different literal (`mode === 'light'` when `mode` is `'dark'`), including a switch case that can never match.
+- **Promise misuse**: an async function's result used as a condition or for a property without `await`, for local functions, `this.method()` calls in the same class, and imported functions in another file.
+- **Result of a function that returns nothing**: assigning or testing the result of a function with no value return (not generators, and not methods, which a subclass may override). Across files too.
+- **Dead store**: a variable set and then set again before anything reads it (a `void 0` or other placeholder start value is fine).
+
+Facts about each file's exported functions (async, returns a value, always throws) go into its project summary, so checks across files work from the other file's tree without parsing it again.
+
+### Speed
+
+- The browser loads the TypeScript/JSX parser (513 KB) only when a JavaScript or TypeScript file arrives; Python-only reviews never fetch it.
+- A function-header pattern in `structure.js` backtracked for hundreds of milliseconds on long lines with masked strings. It is now tested only on lines that can match; findings are identical on 911 real files and the whole review of the repository's own JavaScript went from about 310 ms to 105 ms. See [ml/BENCHMARKS.md](ml/BENCHMARKS.md#semantics-on-the-syntax-tree-37).
+
+### How it was measured
+
+`ml/pipeline/eval_semantic.mjs` compares the new checks with the TypeScript 5.9 compiler (used only as a reference, never shipped) on 466 real TypeScript files from 16 packages, and injects mistakes that the compiler confirms. `ml/pipeline/eval_semantic_py.py` compares the Python check with Python's own `ast` on 2,581 real files. On clean code, none of the checks the references can judge reported anything they didn't (the compiler has no dead-store check, so that one was measured on injected mistakes and by reading findings on 1.3 million lines of real JavaScript). Recall on injected mistakes is 82% to 100% per check. Details and the open gaps are in the benchmarks.
+
 ## 3.6
 
 Local feedback learning, in the browser and the Mac app.

@@ -1,7 +1,8 @@
 import Foundation
 import JavaScriptCore
 
-// The shared review engine (docs/engine.js, pairs.js, model.js and acorn) runs
+// The shared review engine (docs/engine.js and the scripts it uses, with acorn and
+// @babel/parser for syntax trees) runs
 // here in JavaScriptCore, the same code the browser runs in its worker. One
 // context is created on first use and kept, so later scans reuse the per-file
 // cache inside the engine and only changed files are analysed again.
@@ -21,7 +22,7 @@ enum SharedEngine {
     let bundle = Bundle.main.url(forResource: "CodePerch_PerchCore", withExtension: "bundle")
       .flatMap { Bundle(url: $0) } ?? Bundle.module
     guard let made = JSContext() else { throw CocoaError(.executableLoad) }
-    for name in ["acorn", "pairs", "model", "structure", "project", "engine"] {
+    for name in ["acorn", "babel-parser", "pairs", "model", "structure", "project", "semantic", "engine"] {
       guard let url = bundle.url(forResource: name, withExtension: "js") else {
         throw CocoaError(.fileNoSuchFile)
       }

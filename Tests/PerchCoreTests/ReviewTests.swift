@@ -39,7 +39,8 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     try t.testScopesBindingAndIdentity()
     try t.testFeedback()
     try t.testWorkspaceIdentity()
-    print("17 local checks passed")
+    try t.testSemantics()
+    print("18 local checks passed")
   }
   func testClassifier() throws {
     let root = try folder()
@@ -182,6 +183,21 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     equal(call?.certainty, .confirmed)
     expect(call?.reason.contains("pkg/shapes.py") == true)
     expect(report.findings.contains { $0.path == "main.py" && $0.line == 1 && $0.title == "Imported name not found" })
+  }
+  // 3.7: the syntax tree layer runs in JavaScriptCore too: TypeScript syntax, control flow,
+  // and an async function's Promise used as a condition in another file.
+  func testSemantics() throws {
+    let root = try folder()
+    try write("export async function isAdmin(id: string) {\n  return id === 'root'\n}\n", "src/auth.ts", root)
+    try write("import {isAdmin} from './auth'\nexport function show(id: string) {\n  if (isAdmin(id)) return 'admin'\n  return 'user'\n}\n", "src/page.ts", root)
+    try write("export function f(x: number {\n  return x\n}\n", "src/broken.ts", root)
+    try write("export function g(x: number): number {\n  return x\n  console.log(x)\n}\n", "src/dead.ts", root)
+    let report = try Scanner.scan(root)
+    let rule = { (path: String, line: Int, title: String) in
+      report.findings.contains { $0.path == path && $0.line == line && $0.title == title } }
+    expect(rule("src/page.ts", 3, "Promise used as a condition"))
+    expect(report.findings.contains { $0.path == "src/broken.ts" && $0.title == "Syntax error" && $0.reason.contains("TypeScript") })
+    expect(report.findings.contains { $0.path == "src/dead.ts" && $0.line == 3 && $0.rule == "unreachable-code" })
   }
   func folder() throws -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

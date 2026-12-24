@@ -1,0 +1,76 @@
+{
+ "clean": {
+  "void-result": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 0
+  },
+  "constant-comparison": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 0
+  },
+  "promise-misuse": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 0
+  },
+  "unreachable-code": {
+   "agree": 1,
+   "ours_only": 0,
+   "ts_only": 0
+  },
+  "missing-return": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 1
+  }
+ },
+ "injected": {
+  "unreachable": {
+   "confirmed_by_typescript": 200,
+   "found": 200,
+   "same_line": 200,
+   "rejected": 0,
+   "recall_same_line": 1
+  },
+  "missing-return": {
+   "confirmed_by_typescript": 126,
+   "found": 103,
+   "same_line": 103,
+   "rejected": 131,
+   "recall_same_line": 0.817
+  },
+  "syntax": {
+   "confirmed_by_typescript": 200,
+   "found": 200,
+   "same_line": 181,
+   "rejected": 7,
+   "recall_same_line": 0.905
+  },
+  "dead-store": {
+   "by_construction": 200,
+   "found": 179,
+   "same_line": 179,
+   "recall_same_line": 0.895
+  },
+  "void-result": {
+   "by_construction": 115,
+   "found": 115,
+   "same_line": 101,
+   "recall_same_line": 0.878
+  }
+ },
+ "syntax": {
+  "files": 466,
+  "ts_errors": 0,
+  "babel_errors": 0,
+  "babel_only": 0,
+  "ts_only": 0
+ },
+ "files": 466,
+ "lines": 108528,
+ "packages": 16,
+ "seconds": 51,
+ "our_ms_per_1000_lines": 9.06
+}

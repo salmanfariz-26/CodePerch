@@ -47,8 +47,22 @@ with sync_playwright() as p:
     page.select_option("#filter",label="Confirmed only")
     assert page.locator(".note").count()==1
     page.select_option("#filter",label="All findings")
+    # 3.7: TypeScript syntax and control flow come from the syntax tree in the worker.
+    page.click("#paste")
+    page.select_option("#language",value="tsx")
+    page.fill("#code","export function total(xs: number[]): number {\n  let sum = 0\n  for (const x of xs) sum += x\n  return sum\n  console.log(sum)\n}\nexport const Row = (p: {n: number}) => <td>{p.n}</td>\n")
+    page.click("#run")
+    page.locator(".note", has_text="Unreachable code").first.wait_for()
+    assert page.locator(".note", has_text="Syntax error").count()==0
+    page.click("#paste")
+    page.fill("#code","export function total(xs: number[] {\n  return xs.length\n}\n")
+    page.click("#run")
+    page.locator(".note", has_text="Syntax error").first.wait_for()
+    page.locator(".note", has_text="Syntax error").click()
+    assert "TypeScript parser" in page.inner_text("#detail")
     # 3.5.1: the same code twice in one file gives two findings that open and dismiss separately.
     page.click("#paste")
+    page.select_option("#language",value="py")
     page.fill("#code","def first(values):\n    return sorted(values)[0]\n\ndef second(values):\n    return sorted(values)[0]\n")
     page.click("#run")
     page.wait_for_selector(".note")
@@ -160,5 +174,5 @@ with sync_playwright() as p:
     assert page.locator(".note").count()==0
     assert not errors, errors
     browser.close()
-    print("Demo, filters, ideas, dismissal, feedback, explanations, workspace identity, persistence, paste, syntax errors, narrow screen, file selection and clear passed.")
+    print("Demo, filters, ideas, dismissal, feedback, explanations, workspace identity, TypeScript syntax and control flow, persistence, paste, syntax errors, narrow screen, file selection and clear passed.")
 server.shutdown()

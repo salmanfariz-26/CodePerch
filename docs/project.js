@@ -729,6 +729,22 @@ globalThis.PerchProject = (() => {
         const e = t.exports.get(name)
         if (!e) continue
         stats.calls++
+        // Facts from the other file's syntax tree: an async function's Promise or a function that
+        // returns nothing, used here as a condition or a value (docs/semantic.js).
+        const fact = t.facts && t.facts.fns && t.facts.fns[name]
+        const use = fact && s.facts && s.facts.uses.find(u => u.line === c.line && u.name === (c.member ? c.alias + '.' + c.member : c.alias))
+        if (use) {
+          const shown = c.member ? c.alias + '.' + name : c.alias, where = t.path + ', line ' + (fact.line + 1)
+          if (fact.async && (use.how === 'condition' || use.how === 'member'))
+            note(s.path, c.line, 'Bug risk', 'high', 'likely', use.how === 'condition' ? 'Promise used as a condition' : 'Property read from a Promise',
+              shown + ' is async (' + where + '), so it returns a Promise' + (use.how === 'condition' ? ', which is always truthy.' : ', not the value it resolves to.'),
+              use.how === 'condition' ? 'The check always passes, whatever the function decides.' : 'The property is undefined, so the code after it works with the wrong value.',
+              'Add await (inside an async function), or use .then().', 'promise-misuse', [label(t.path, fact.line, name + ' in ' + t.path)])
+          else if (!fact.async && !fact.returnsValue && !fact.alwaysThrows && use.how !== 'then')
+            note(s.path, c.line, 'Bug risk', 'medium', 'likely', 'Result of a function that returns nothing',
+              shown + ' (' + where + ') never returns a value, so this ' + (use.how === 'condition' ? 'test is always false.' : 'gets undefined.'),
+              'A missing return in the function, or a call to the wrong function, usually explains this.', 'Return the value from ' + name + ' in ' + t.path + ', or stop using its result.', 'void-result', [label(t.path, fact.line, name + ' in ' + t.path)])
+        }
         if (!e.sig || c.args.length < 2 || c.reflected) continue
         const m = PerchPairs.judge(c.member ? c.alias + '.' + name : c.alias, e.sig.params, c.args.map(a => a.raw), 'in ' + t.path + ', line ' + (e.line + 1), PerchModel)
         if (m) notes.push({...m, path: s.path, line: c.line + 1, severity: m.falseAlarms && m.falseAlarms.count * 2000 <= m.falseAlarms.of ? 'high' : 'medium', rule: 'ml-argument-order',
