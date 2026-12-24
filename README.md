@@ -35,7 +35,7 @@ To run the web app locally, clone the repository and run `python3 -m http.server
 
 ## Native Mac edition
 
-**3.5 · macOS 14+ · SwiftUI and AppKit · Shared review engine and ML · Optional local Qwen3 via Ollama**
+**3.5.1 · macOS 14+ · SwiftUI and AppKit · Shared review engine and ML · Optional local Qwen3 via Ollama**
 
 ![A local review of a full array sort](media/local-check.png) ![A local model flags a missing quantity in a cart calculation](media/ai-review.png)
 

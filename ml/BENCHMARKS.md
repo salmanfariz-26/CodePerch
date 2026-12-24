@@ -1,4 +1,4 @@
-# Benchmark report (3.5)
+# Benchmark report (3.5.1)
 
 Every figure here is produced by a script in this repository and saved in `ml/results/`. Model accuracy is in the [model card](MODEL_CARD.md); this page covers the static checks and speed.
 
@@ -68,6 +68,34 @@ A manual read of the seeded sample found real defects among the logic findings, 
 
 Not measured: recall of the logic rules (no labelled set of these bug kinds exists in the corpora), and JavaScript, which the corpus does not contain; the JS rules are covered by the unit checks only.
 
+### Python calls (3.5.1)
+
+Script: `ml/.venv/bin/python ml/pipeline/eval_pycalls.py` (results in `ml/results/pycalls.json`). Input: the Python corpus and the ten installed packages, 5,721 files, 2.73 million lines. The oracle is independent of the engine: it reads each call with Python's `ast`, finds the definition the name refers to by counting every binding of it in each scope, compiles an empty stub with the same parameters and asks `inspect.Signature.bind` whether the call raises TypeError. It never runs the reviewed code.
+
+**Findings on the unchanged code** (rule `py-arg-count`):
+
+| | 3.5 | 3.5.1 |
+| --- | --- | --- |
+| Findings | 95 | 26 |
+| Real (Python raises TypeError) | 14 | 26 |
+| False (Python accepts the call) | 11 | 0 |
+| Oracle cannot tie the name to one definition | 70 | 0 |
+
+The 3.5 false findings came from names the old check took for a module-level function: parameters, nested definitions, methods of other classes. The first 3.5.1 run had 19 false findings of its own, all from triple-quoted string arguments that the text cleaner blanks out; the binder now counts them.
+
+**Recall on injected bugs.** Calls the oracle resolves and accepts were changed once (sampled with a fixed seed, 300 per kind) and kept only if the oracle confirmed the change raises TypeError.
+
+| Injected bug | 3.5 | 3.5.1 |
+| --- | --- | --- |
+| Extra positional argument | 216 / 300 (72%) | 288 / 300 (96%) |
+| Last argument removed | 204 / 300 (68%) | 289 / 300 (96%) |
+| Unknown keyword | 0 / 300 | 290 / 300 (97%) |
+| Parameter given twice | 0 / 300 | 293 / 300 (98%) |
+
+Misses are mostly calls to placeholder methods (body only `raise` or `pass`), which 3.5.1 skips on purpose because subclasses replace them, and calls in modules that write through `vars()[...]`.
+
+**Regression cases.** `tests-web/py-calls.json` holds 40 small cases (shadowing, closures, methods, every binding rule). `ml/tests/test_py_calls.py` runs each in CPython and checks that a TypeError happens exactly where the file says; `tests-web/checks.mjs` checks the engine against the same file.
+
 ### Across files (3.5)
 
 Script: `ml/.venv/bin/python ml/pipeline/eval_project.py` (results in `ml/results/project.json`). Projects: the ten Python packages installed in `ml/.venv` (1.56 million lines), npm's own `lib` folder, the packages bundled inside npm with 8 or more source files, and the `zod` and `mongodb` sources from a local `node_modules`. Paths are relative to each project root, as a reviewer would open them.
@@ -124,12 +152,12 @@ The apps cap a folder at 400 files and 4 MB, so the largest projects here are be
 
 Script: `node ml/benchmark.mjs [--base <git ref>]` (results in `benchmark.json`). Input: 26 real Python and Java files, 10,498 lines. Medians of 5 processes × 7 runs. Machine: Apple M5, 10 cores, 16 GB, Node 26.5, macOS. The baseline engine is loaded from git (v0.2, commit fbf9d89, by default; the 3.3 column comes from `--base` at the 3.3 merge).
 
-| | v0.2 | 3.3 | 3.4 | 3.5 | 3.5 with JS parser |
+| | v0.2 | 3.3 | 3.4 | 3.5 | 3.5.1 |
 | --- | --- | --- | --- | --- | --- |
-| Cold start: new process, load scripts, first review | 29 ms | 33 ms | 34 ms | 35 ms | 37 ms |
-| of which script load | 0.6 ms | 1.2 ms | 1.5 ms | 2.1 ms | 4.5 ms |
-| Warm review, 10,498 lines | 6.7 ms | 23 ms | 34 ms | 39 ms | 38 ms |
-| Re-review after one file changed | n/a (always full) | 0.9 ms | 1.5 ms | **1.1 ms** (1 analysed, 25 reused) | 1.1 ms |
+| Cold start: new process, load scripts, first review | 29 ms | 33 ms | 34 ms | 35 ms | 36 ms |
+| of which script load | 0.6 ms | 1.2 ms | 1.5 ms | 2.1 ms | 2.3 ms |
+| Warm review, 10,498 lines | 6.7 ms | 23 ms | 34 ms | 39 ms | 39 ms |
+| Re-review after one file changed | n/a (always full) | 0.9 ms | 1.5 ms | 1.1 ms | **1.4 ms** (1 analysed, 25 reused) |
 | Findings on this input | 3 | 20 | 27 | 27 | 27 |
 | Model inference, features + score per pair | | 9.5 µs | 9.6 µs | |
 
@@ -137,7 +165,7 @@ Timings vary by a few milliseconds between runs. The 3.4 structure pass costs ab
 
 Node's own start-up is about 27 ms of each cold start. Heap figures move with garbage collection and are indicative only.
 
-Download size of the review code: v0.2 10.7 KB; 3.3 engine 50.8 KB + pairs 11.2 KB + model 3.6 KB; 3.4 adds structure.js, 31.4 KB; 3.5 adds project.js, 43.6 KB. The JavaScript parser (acorn 8.19.2, 248.5 KB unminified) is loaded only when a `.js`, `.mjs` or `.cjs` file is reviewed.
+Download size of the review code: v0.2 10.7 KB; 3.3 engine 50.8 KB + pairs 11.2 KB + model 3.6 KB; 3.4 adds structure.js, 31.4 KB; 3.5 adds project.js, 43.6 KB (60.5 KB in 3.5.1 with the scope reader and binder). The JavaScript parser (acorn 8.19.2, 248.5 KB unminified) is loaded only when a `.js`, `.mjs` or `.cjs` file is reviewed.
 
 **What changed and why it is still fast.** 3.3 runs many more checks, which is why a full review costs 3.5 times as much. In the app that full cost is paid once: the worker stays alive and keeps a per-file cache keyed by a content hash, so while you edit, only the changed file is analysed again. The Mac app keeps one JavaScriptCore context for the same reason.
 

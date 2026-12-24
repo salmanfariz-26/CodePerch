@@ -36,7 +36,8 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     try t.testSharedEngine()
     try t.testLogicAndComplexity()
     try t.testAcrossFiles()
-    print("14 local checks passed")
+    try t.testScopesBindingAndIdentity()
+    print("15 local checks passed")
   }
   func testClassifier() throws {
     let root = try folder()
@@ -79,6 +80,19 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     let growth = report.findings.first { $0.path == "fib.py" && $0.title == "Exponential recursion" }
     equal(growth?.kind, .complexity)
     equal(growth?.kind.group, .speed)
+  }
+  func testScopesBindingAndIdentity() throws {
+    let root = try folder()
+    try write("def send(a, b):\n    return a + b\n\ndef invoke(send):\n    return send(2)\n\nsend(a=3)\n", "calls.py", root)
+    try write("def first(values):\n    return sorted(values)[0]\n\ndef second(values):\n    return sorted(values)[0]\n", "twice.py", root)
+    let report = try Scanner.scan(root)
+    let calls = report.findings.filter { $0.path == "calls.py" && $0.title.contains("argument") }
+    equal(calls.map(\.line), [7])
+    equal(calls.first?.title, "Missing argument")
+    let sorts = report.findings.filter { $0.path == "twice.py" && $0.title == "Full sort for one item" }
+    equal(sorts.count, 2)
+    expect(Set(sorts.map(\.id)).count == 2)
+    expect(Set(sorts.map(\.muteKey)).count == 2)
   }
   func testAcrossFiles() throws {
     let root = try folder()

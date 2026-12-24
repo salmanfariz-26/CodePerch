@@ -283,33 +283,11 @@ globalThis.PerchEngine = (() => {
         notes.push({...n, path, severity: n.falseAlarms && n.falseAlarms.count * 2000 <= n.falseAlarms.of ? 'high' : 'medium', rule: 'ml-argument-order'})
     }
 
-    // Python argument counts against same-file definitions (certain at runtime).
-    if (py && syntaxOk) {
-      const defs = pyDefs(lines)
-      lines.forEach((line, i) => {
-        if (/^\s*(?:async\s+)?(?:def|class)\b/.test(line)) return
-        for (const m of line.matchAll(/(?:^|[^.\w])((?:self\.)?\w+)\s*\(/g)) {
-          const d = defs.get(m[1])
-          if (!d || d.line === i || PY_BUILTINS.has(m[1])) continue
-          let depth = 0, k = m.index + m[0].length - 1, end = -1
-          for (; k < line.length; k++) { if (line[k] === '(') depth++; else if (line[k] === ')' && --depth === 0) { end = k; break } }
-          if (end < 0) continue
-          const inner = line.slice(m.index + m[0].length, end)
-          const args = inner.trim() ? splitArgs(inner) : []
-          if (args.some(a => a.startsWith('*'))) continue
-          const positional = args.filter(a => !/^\w+\s*=[^=]/.test(a)).length, keywords = args.length - positional
-          const name = m[1].replace('self.', '')
-          // A self.method call may reach an override in a subclass elsewhere.
-          const sure = m[1].startsWith('self.') ? 'likely' : 'confirmed'
-          if (!m[1].startsWith('self.') && new RegExp('^\\s*' + name + '\\s*=[^=]', 'm').test(lines.join('\n'))) continue
-          if (!d.variadic && positional > d.max)
-            add(i, 'Bug risk', 'high', sure, 'Too many arguments', name + ' takes ' + d.max + ' positional argument' + (d.max === 1 ? '' : 's') + ' (line ' + (d.line + 1) + '), but this call passes ' + positional + '.',
-              'Python raises TypeError when this line runs.', 'Remove the extra argument or add the parameter to the definition.', '', 'py-arg-count')
-          else if (positional + keywords < d.required && !keywords)
-            add(i, 'Bug risk', 'high', sure, 'Missing argument', name + ' needs ' + d.required + ' argument' + (d.required === 1 ? '' : 's') + ' (line ' + (d.line + 1) + '), but this call passes ' + positional + '.',
-              'Python raises TypeError when this line runs.', 'Pass the missing value or give the parameter a default.', '', 'py-arg-count')
-        }
-      })
+    // Python calls against same-file definitions: scope-aware resolution and
+    // CPython's argument binding (docs/project.js).
+    if (py && syntaxOk && globalThis.PerchProject) {
+      for (const f of PerchProject.pythonCalls(lines, raw))
+        add(f.line, 'Bug risk', 'high', f.certainty, f.title, f.reason, 'Python raises TypeError when this line runs.', f.action, '', 'py-arg-count')
     }
 
     // Misspelled names: used once, never defined, one edit away from a defined name.
@@ -611,9 +589,49 @@ globalThis.PerchEngine = (() => {
     return (h >>> 0).toString(36) + ':' + text.length
   }
 
+  // Two identities per finding. `id` is unique in one review and is used to
+  // select and navigate. `fingerprint` is used to remember a dismissal: file,
+  // rule, enclosing function, the code on the line and which occurrence of that
+  // code it is, without the line number, so edits elsewhere keep it.
+  const SCOPE_HEAD = /^(\s*)(?:(?:export|default|async|public|private|protected|static|final|abstract|override)\s+)*(?:def|class|function\*?|interface|enum)\s+([A-Za-z_$][\w$]*)|^(\s*)(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*(?::[^=]*)?=>|[A-Za-z_$][\w$]*\s*=>)|^(\s*)(?:(?:public|private|protected|static|final|abstract|synchronized|async|override|get|set)\s+)*(?:[\w<>\[\],.?]+\s+)?([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*(?::[^{;]*)?\{?\s*$/
+  const NOT_SCOPE = /^(?:if|for|while|switch|catch|return|else|do|try|with|new|typeof|await|elif|except)$/
+  function scopeOf(rawLines, line) {
+    const names = []
+    let limit = Infinity
+    const own = rawLines[line] || ''
+    if (own.trim()) limit = own.match(/^\s*/)[0].length
+    for (let i = line - 1; i >= 0 && limit > 0; i--) {
+      const l = rawLines[i]
+      if (!l.trim()) continue
+      const ind = l.match(/^\s*/)[0].length
+      if (ind >= limit) continue
+      const m = SCOPE_HEAD.exec(l)
+      const name = m && (m[2] || m[4] || m[6])
+      if (name && !NOT_SCOPE.test(name)) names.unshift(name)
+      limit = ind
+    }
+    return names.join('.')
+  }
+  function identify(notes, linesOf) {
+    const occurrences = new Map(), ids = new Map()
+    const ordered = notes.map((n, k) => [n, k]).sort((a, b) => a[0].path < b[0].path ? -1 : a[0].path > b[0].path ? 1 : a[0].line - b[0].line || a[1] - b[1])
+    for (const [n] of ordered) {
+      const rawLines = linesOf(n.path)
+      const code = (rawLines[n.line - 1] || '').trim().replace(/\s+/g, ' ')
+      const base = [n.path, n.rule || n.title, scopeOf(rawLines, n.line - 1), code].join('\u0000')
+      const k = occurrences.get(base) || 0
+      occurrences.set(base, k + 1)
+      n.fingerprint = hash(base + '\u0000' + k)
+      const idBase = [n.path, n.line, n.rule || n.title, n.title].join('\u0000'), j = ids.get(idBase) || 0
+      ids.set(idBase, j + 1)
+      n.id = hash(idBase + '\u0000' + j)
+    }
+    return notes
+  }
+
   // A session keeps per-file results, so unchanged files are not analysed again.
   function session() {
-    const cache = new Map()
+    const cache = new Map(), split = new Map()
     function review(sources) {
       const notes = [], seen = new Map()
       let limited = false, analyzed = 0, reused = 0, order = 0
@@ -672,6 +690,15 @@ globalThis.PerchEngine = (() => {
       // Every file is read (cross-file checks need them all); the list keeps the 300 most important.
       if (notes.length > 300) { notes.length = 300; limited = true }
       for (const n of notes) delete n.order
+      // Split lines are kept per file version, so unchanged files are not split again.
+      const textOf = new Map(sources.map(x => [x.path, x.text]))
+      for (const p of split.keys()) if (!live.has(p)) split.delete(p)
+      identify(notes, p => {
+        const text = textOf.get(p) || '', entry = cache.get(p), h = entry ? entry.h : hash(text)
+        let got = split.get(p)
+        if (!got || got.h !== h) { got = {h, lines: text.split(/\r\n?|\n/)}; split.set(p, got) }
+        return got.lines
+      })
       return {notes, limited, analyzed, reused, project}
     }
     return {review, clear: () => cache.clear()}

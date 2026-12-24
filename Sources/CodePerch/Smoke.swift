@@ -29,7 +29,7 @@ extension AppDelegate {
     try await Task.sleep(for: .milliseconds(4250))
     precondition(state.active?.kind == .speed && state.changed == 1 && panel.frame.height == 58)
     state.toggleCompact()
-    state.muted.insert(state.active!.id)
+    state.muted.insert(state.active!.muteKey)
     precondition(state.all.isEmpty)
     state.demo()
     try await waitForScan()

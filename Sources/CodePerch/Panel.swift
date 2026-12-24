@@ -329,7 +329,7 @@ struct PerchView: View {
             Label(s.copied ? "Copied" : "Copy note", systemImage: "doc.on.doc")
           }.buttonStyle(Click())
           icon("eye.slash", "Dismiss this note") {
-            s.muted.insert(n.id)
+            s.muted.insert(n.muteKey)
             s.selected = nil
           }
         }

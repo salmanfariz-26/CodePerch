@@ -46,11 +46,14 @@ const explain={confirmed:'The language or runtime rejects this. It is not a matt
   possible:'Worth a look. Context this review cannot see may make it fine.'}
 // Dismissals persist in this browser only, as hashes of file, rule and line text.
 const digest=t=>{let h=0x811c9dc5;for(let i=0;i<t.length;i++)h=Math.imul(h^t.charCodeAt(i),0x01000193);return (h>>>0).toString(36)}
-function stored(){try{return new Set(JSON.parse(localStorage.getItem('perch-dismissed')||'[]'))}catch{return new Set()}}
-function persist(){try{localStorage.setItem('perch-dismissed',JSON.stringify([...muted].slice(-2000)))}catch{}}
+// Dismissals are kept by fingerprint (file, rule, enclosing function, code, occurrence). Keys from
+// before 3.5.1 could match two findings at once, so they are not carried over.
+function stored(){try{localStorage.removeItem('perch-dismissed');return new Set(JSON.parse(localStorage.getItem('perch-dismissed-v2')||'[]'))}catch{return new Set()}}
+function persist(){try{localStorage.setItem('perch-dismissed-v2',JSON.stringify([...muted].slice(-2000)))}catch{}}
 let handle=null, cache=new Map(), epoch=0, worker, busy=false, paused=false, pip=null
 let notes=[], sources=[], muted=stored(), ideas=false, active='', visible=[], request=0
-const key=n=>digest(JSON.stringify([n.path,n.title,(n.code||'').trim()]))
+const key=n=>n.id||digest(JSON.stringify([n.path,n.line,n.title]))  // selection and navigation
+const mark=n=>n.fingerprint||key(n)  // dismissal
 function notice(message=''){$('notice').textContent=message;$('notice').hidden=!message}
 function navigate(dir){
   if(!visible.length)return
@@ -59,7 +62,7 @@ function navigate(dir){
   document.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'})
 }
 function render(){
-  const remaining=notes.filter(n=>!muted.has(key(n)))
+  const remaining=notes.filter(n=>!muted.has(mark(n)))
   const count=remaining.filter(n=>n.kind==='Feature').length
   $('ideas').querySelector('span').textContent=count
   $('issues').querySelector('span').textContent=remaining.length-count
@@ -148,7 +151,7 @@ function detail(panel,n){
   if(n.suggestion)body.append(el('div','patch',n.suggestion))
   const bottom=el('div','bottom'), tools=el('div','tools')
   tools.append(button('Previous','left',()=>navigate(-1),true),el('span','',(visible.indexOf(n)+1)+' of '+visible.length),button('Next','right',()=>navigate(1),true))
-  bottom.append(button('Dismiss','close',()=>{muted.add(key(n));persist();render()}),tools)
+  bottom.append(button('Dismiss','close',()=>{muted.add(mark(n));persist();render()}),tools)
   panel.append(head,body,bottom)
 }
 function watchLabel(){
@@ -245,7 +248,7 @@ $('issues').onclick=()=>{ideas=false;render()}
 $('ideas').onclick=()=>{ideas=true;render()}
 $('filter').onchange=render
 $('restore').onclick=()=>{
-  const ids=new Set(notes.map(key));for(const k of [...muted])if(ids.has(k))muted.delete(k)
+  const ids=new Set(notes.map(mark));for(const k of [...muted])if(ids.has(k))muted.delete(k)
   persist();render()
 }
 $('about').onclick=$('how').onclick=()=>$('info').showModal()

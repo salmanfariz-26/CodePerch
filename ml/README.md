@@ -21,6 +21,7 @@ The machine-learning part of CodePerch is one small model: it flags calls whose 
 | `pipeline/train_models.py` | Train and compare five models, pick on validation, export `docs/model.js`, write `results/metrics.json` |
 | `pipeline/eval_rules.py`, `verify_argcount.py` | Measure the static checks against CPython, `symtable` and real bugs |
 | `pipeline/eval_structure.py` | Measure the logic and complexity checks: branch counts against Python's `ast`, real bug/fix pairs, findings per 1,000 lines |
+| `pipeline/eval_pycalls.py` | Measure the Python call check against an oracle built on `ast` and `inspect.Signature.bind`, for the current engine and a git ref |
 | `pipeline/eval_project.py` | Measure the checks across files on installed multi-file projects: import resolution, oracle-checked findings, injected bugs, speed |
 | `pipeline/run_engine.mjs`, `run_metrics.mjs`, `run_project.mjs` | Run the shipped engine from the Python scripts |
 | `benchmark.mjs` | Speed, memory and size, old engine against new |
@@ -42,6 +43,7 @@ ml/.venv/bin/python ml/pipeline/eval_rules.py
 ml/.venv/bin/python ml/pipeline/verify_argcount.py
 ml/.venv/bin/python ml/pipeline/eval_structure.py
 ml/.venv/bin/python ml/pipeline/eval_project.py         # see below
+ml/.venv/bin/python ml/pipeline/eval_pycalls.py
 node ml/benchmark.mjs
 ml/.venv/bin/python -m pytest -q ml/tests
 node tests-web/checks.mjs

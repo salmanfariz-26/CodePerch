@@ -199,6 +199,41 @@ check('complexity', () => {
   not('a.py', 'def f(n):\n    for x in range(3):\n        for y in range(3):\n            for z in range(3):\n                go(x, y, z)', 'Three nested loops')
 })
 
+// ---- 3.5.1 regressions: Python scopes, argument binding, finding identity
+check('python calls (scopes and binding)', () => {
+  const {cases} = JSON.parse(readFileSync(new URL('./py-calls.json', import.meta.url), 'utf8'))
+  const failed = []
+  for (const c of cases) {
+    const got = findings('case.py', c.code).filter(n => n.rule === 'py-arg-count')
+    const ok = c.error ? got.length === 1 && got[0].title === c.error && got[0].line === c.line && got[0].certainty === (c.certainty || 'confirmed') : got.length === 0
+    if (!ok) failed.push(c.name + ': ' + JSON.stringify(got.map(n => [n.line, n.certainty, n.title])))
+  }
+  assert.deepEqual(failed, [])
+  // The message names what is wrong.
+  assert.match(findings('a.py', 'def send(a, b):\n    return a + b\n\nsend(a=3)\n')[0].reason, /\bb\b/)
+  assert.match(findings('a.py', 'def send(a, b):\n    return a\n\nsend(1, 2, a=3)\n')[0].reason, /multiple values|twice/)
+})
+
+check('finding identity', () => {
+  const twice = 'def first(values):\n    return sorted(values)[0]\n\ndef second(values):\n    return sorted(values)[0]\n'
+  const notes = findings('a.py', twice).filter(n => n.rule === 'Full sort for one item')
+  assert.equal(notes.length, 2)
+  // Navigation identity is unique per occurrence; dismissal identity too.
+  assert.notEqual(notes[0].id, notes[1].id)
+  assert.notEqual(notes[0].fingerprint, notes[1].fingerprint)
+  // Unrelated lines above keep the dismissal fingerprint; the navigation id may change.
+  const shifted = findings('a.py', 'import os\n\n\n' + twice).filter(n => n.rule === 'Full sort for one item')
+  assert.deepEqual(shifted.map(n => n.fingerprint), notes.map(n => n.fingerprint))
+  // Same code in two files, and the same occurrence twice in one function, stay distinct.
+  assert.notEqual(findings('b.py', twice)[0].fingerprint, notes[0].fingerprint)
+  const same = findings('c.py', 'def f(xs, ys):\n    a = sorted(xs)[0]\n    b = sorted(xs)[0]\n').filter(n => n.rule === 'Full sort for one item')
+  assert.equal(new Set(same.map(n => n.fingerprint)).size, 2)
+  // Every note in a project review gets both, uniquely.
+  const all = review(sample).notes
+  assert.equal(new Set(all.map(n => n.id)).size, all.length)
+  assert.equal(new Set(all.map(n => n.fingerprint)).size, all.length)
+})
+
 // ---- across files: imports, calls into other files, cycles (docs/project.js)
 check('cross-file', () => {
   const run = files => review(files.map(([path, text]) => ({path, text}))).notes

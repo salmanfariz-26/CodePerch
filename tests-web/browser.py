@@ -46,6 +46,21 @@ with sync_playwright() as p:
     page.select_option("#filter",label="Confirmed only")
     assert page.locator(".note").count()==1
     page.select_option("#filter",label="All findings")
+    # 3.5.1: the same code twice in one file gives two findings that open and dismiss separately.
+    page.click("#paste")
+    page.fill("#code","def first(values):\n    return sorted(values)[0]\n\ndef second(values):\n    return sorted(values)[0]\n")
+    page.click("#run")
+    page.wait_for_selector(".note")
+    sorts = page.locator(".note", has_text="Full sort for one item")
+    assert sorts.count()==2
+    sorts.nth(1).click()
+    assert page.inner_text("#detail .path").endswith("Line 5")
+    page.click("button[title=Dismiss]")
+    assert page.locator(".note", has_text="Full sort for one item").count()==1
+    page.locator(".note", has_text="Full sort for one item").click()
+    assert page.inner_text("#detail .path").endswith("Line 2")
+    page.click("#restore")
+    assert page.locator(".note", has_text="Full sort for one item").count()==2
     # Dismissals are kept in this browser across reloads.
     page.goto(url)
     page.wait_for_selector(".note")

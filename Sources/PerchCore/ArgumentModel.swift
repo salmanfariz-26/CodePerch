@@ -59,7 +59,8 @@ enum SharedEngine {
           Kind(engine: row["kind"] as? String), title, reason, action + fix, path, line,
           classifier: row["ml"] as? Bool ?? false,
           certainty: Certainty(rawValue: row["certainty"] as? String ?? "") ?? .likely,
-          why: row["why"] as? String ?? ""))
+          why: row["why"] as? String ?? "",
+          identity: row["id"] as? String ?? "", fingerprint: row["fingerprint"] as? String ?? ""))
     }
     return findings
   }

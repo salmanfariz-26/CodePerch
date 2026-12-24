@@ -30,10 +30,10 @@ final class Session: ObservableObject {
   private var job: Task<Void, Never>?
   private var timer: Timer?
   var all: [Finding] {
-    let fresh = ai.filter { !muted.contains($0.id) }
+    let fresh = ai.filter { !muted.contains($0.muteKey) }
     return fresh
       + report.findings.filter { local in
-        !muted.contains(local.id)
+        !muted.contains(local.muteKey)
           && !fresh.contains(where: {
             $0.line == local.line && $0.path == local.path && $0.kind == local.kind
           })
@@ -133,8 +133,9 @@ final class Session: ObservableObject {
       case .success(let fresh):
         warnings = ""
         if report.sources != fresh.sources {
-          let old = Set(report.findings.map(\.id))
-          let added = fresh.findings.filter { !old.contains($0.id) }
+          // Compared by dismissal key, so a finding that only moved lines is not "new".
+          let old = Set(report.findings.map(\.muteKey))
+          let added = fresh.findings.filter { !old.contains($0.muteKey) }
           if !report.sources.isEmpty {
             changed = added.count
             if let first = added.first {
@@ -149,7 +150,7 @@ final class Session: ObservableObject {
           }
           cancelReview()
           ai = []
-          muted = muted.intersection(old.intersection(Set(fresh.findings.map(\.id))))
+          muted = muted.intersection(Set(fresh.findings.map(\.muteKey)))
           showRequest = false
         }
         report = fresh

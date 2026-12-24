@@ -1,5 +1,35 @@
 # Changelog
 
+## 3.5.1
+
+Fixes for three reported bugs. Each has a regression test that failed before the fix.
+
+### Python calls follow Python's scope rules
+
+- A call is checked only when the name provably refers to one definition. Parameters, local variables, loop, `with` and `except` targets, imports, lambdas, comprehensions, `global` and `nonlocal`, and names assigned or defined twice all hide or replace a function, as they do in Python. Class bodies are not visible from methods. `def invoke(send): return send(2)` no longer reports a missing argument for an unrelated module-level `send`.
+- Nested functions and closures are now checked, and so are `self.method(...)` calls inside the same class (rated *likely*, since a subclass may override the method), plus `@staticmethod` and `@classmethod`. Methods whose body is only `pass`, `...` or a `raise` are placeholders and are skipped. Calls inside `pytest.raises(TypeError)` blocks, decorated functions and modules that use `exec`, `globals()` or star imports are left alone.
+- Class constructors are checked against `__init__`, including inherited ones from classes in the same file (rated *likely*).
+
+### Python argument binding
+
+- Arguments are bound the way CPython binds them: positional, keyword, defaults, keyword-only, positional-only, `*args` and `**kwargs`. New findings: a missing parameter in a keyword call (`send(a=3)`), an unknown keyword, an argument given twice, a positional-only parameter passed by name, a keyword repeated. Calls that use `*x` or `**x` report only what is wrong for every possible expansion.
+- Multi-line calls, triple-quoted string arguments and backslash continuations are read correctly. The same binder now checks calls into other files.
+
+### Finding identity
+
+- Every finding has a unique `id` for selection and a separate `fingerprint` for dismissal, built from the file, rule, enclosing function, the code on the line and which occurrence of that code it is. The same code twice in a file now gives two findings that open and dismiss separately, and a dismissal survives edits elsewhere in the file. Web dismissals saved before 3.5.1 are not carried over, because their keys could match more than one finding.
+- The Mac app uses the same fingerprints for dismissal and for spotting new findings, so a finding that only moved lines is not announced as new.
+
+### Measured
+
+- On 2.73 million lines of real Python (5,721 files), every in-file argument finding was checked by an independent oracle built on Python's `ast` and `inspect.Signature.bind`: 26 findings, all real TypeErrors. 3.5 reported 95 on the same code, of which 11 were false and 70 could not be tied to one definition.
+- Recall on 1,200 bugs injected into real calls, each confirmed by the oracle: 96 to 98% per kind (3.5: 0 to 72%).
+- Review speed is unchanged (39 ms for 10,500 lines); re-review after one edit 1.4 ms (1.1 ms in 3.5).
+
+### Also fixed
+
+- A tuple target such as `(a)[0] = 1` no longer sends the scope reader into endless recursion.
+
 ## 3.5
 
 Cross-file understanding for Python, JavaScript, TypeScript and Java, in a new module (`docs/project.js`) shared by the web worker, the Mac app and Node. A project review now links every file's imports to the files they name, then checks what crosses that boundary.
