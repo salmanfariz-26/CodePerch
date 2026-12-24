@@ -30,7 +30,8 @@ with sync_playwright() as p:
     # The cross-file swap shows the definition from the other file.
     page.locator(".note", has_text="cartView.tsx · 7").click()
     assert page.locator(".linked-cap").inner_text().startswith("applyDiscount in src/cart.ts") and "Line 24" in page.locator(".linked-cap").inner_text()
-    page.click("button[title=Dismiss]")
+    page.click("#detail .hide > button")
+    page.click("text=Hide this one")
     page.click("#restore")
     page.click("#paste")
     page.select_option("#language",value="py")
@@ -55,7 +56,8 @@ with sync_playwright() as p:
     assert sorts.count()==2
     sorts.nth(1).click()
     assert page.inner_text("#detail .path").endswith("Line 5")
-    page.click("button[title=Dismiss]")
+    page.click("#detail .hide > button")
+    page.click("text=Hide this one")
     assert page.locator(".note", has_text="Full sort for one item").count()==1
     page.locator(".note", has_text="Full sort for one item").click()
     assert page.inner_text("#detail .path").endswith("Line 2")
@@ -64,11 +66,38 @@ with sync_playwright() as p:
     # Dismissals are kept in this browser across reloads.
     page.goto(url)
     page.wait_for_selector(".note")
-    page.click("button[title=Dismiss]")
+    page.click("#detail .hide > button")
+    page.click("text=Hide this one")
     assert page.locator(".note").count()==6
     page.reload()
     page.wait_for_selector(".note")
     assert page.locator(".note").count()==6
+    page.evaluate("localStorage.clear()")
+    # 3.6: feedback re-ranks, hides a rule for this project, never moves pinned findings, and resets.
+    page.reload()
+    page.wait_for_selector(".note")
+    before = page.locator(".note strong").all_inner_texts()
+    page.locator(".note", has_text="Silent error handling").click()
+    page.click("#detail .verdict.incorrect")
+    assert page.get_attribute("#detail .verdict.incorrect","aria-pressed")=="true"
+    after = page.locator(".note strong").all_inner_texts()
+    assert after[-1]=="Silent error handling" and after[:3]==before[:3], after
+    stored = page.evaluate("localStorage.getItem('perch-feedback-v1')")
+    assert "cart" not in stored and "catch" not in stored, stored
+    page.click("#detail .hide > button")
+    page.click("text=Hide this rule in this project")
+    assert page.locator(".note", has_text="Silent error handling").count()==0
+    page.locator(".note").first.click()
+    page.click("#detail .hide > button")
+    assert page.is_disabled("text=This rule can\u2019t be hidden")
+    page.keyboard.press("Escape")
+    page.click("#more")
+    page.click("#learn")
+    assert "Silent error handling" in page.inner_text("#learned")
+    page.click("#forget")
+    page.click("#forget")
+    page.keyboard.press("Escape")
+    assert page.locator(".note strong").all_inner_texts()==before
     page.evaluate("localStorage.clear()")
     page.set_viewport_size({"width":375,"height":812})
     assert page.evaluate("document.body.scrollWidth<=innerWidth")
@@ -80,5 +109,5 @@ with sync_playwright() as p:
     assert page.locator(".note").count()==0
     assert not errors, errors
     browser.close()
-    print("Demo, filters, ideas, dismissal, persistence, paste, syntax errors, narrow screen, file selection and clear passed.")
+    print("Demo, filters, ideas, dismissal, feedback, persistence, paste, syntax errors, narrow screen, file selection and clear passed.")
 server.shutdown()

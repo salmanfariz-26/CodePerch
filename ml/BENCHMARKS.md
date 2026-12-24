@@ -148,6 +148,31 @@ The apps cap a folder at 400 files and 4 MB, so the largest projects here are be
 
 **Limits.** JavaScript and TypeScript calls are checked by the model only, not for argument count (default parameters, overloads and rest parameters make arity unreliable without types). Java gets the model on constructors and static methods only. Compiled modules, generated code and names created at run time cannot be seen; those modules are skipped rather than guessed. Path aliases from `tsconfig.json` and package `exports` maps are not followed. Unused exports are not reported: in libraries most exports are used by other projects, so the finding would be noise.
 
+## Feedback learning (3.6)
+
+Simulated users on real findings (`node ml/pipeline/eval_feedback.mjs`, results in `ml/results/feedback.json`). 440 projects, 7,677 findings, 49 rules, 300 users, 15 reviews each. Each user has a hidden usefulness per rule, drawn independently of certainty and severity, with a personal part and a like or dislike for some kinds. A user reads the top 8 and gives feedback on each with probability 0.6. These are not real users: there is no real feedback data yet.
+
+| Method | First review | Review 5 | Review 15 | Reviews 2 to 15 | Top-5 usefulness |
+| --- | --- | --- | --- | --- | --- |
+| engine order (baseline) | 0.813 | 0.806 | 0.801 | 0.805 ± 0.008 | 0.669 |
+| vote ratio per rule | 0.813 | 0.853 | 0.867 | 0.858 ± 0.006 | 0.721 |
+| Beta posterior per rule | 0.813 | 0.852 | 0.866 | 0.858 ± 0.006 | 0.720 |
+| Beta posterior, rule + kind (shipped) | 0.813 | 0.849 | 0.868 | 0.861 ± 0.006 | 0.723 |
+| Thompson sampling, rule + kind | 0.812 | 0.841 | 0.863 | 0.854 ± 0.006 | 0.717 |
+| online logistic regression | 0.813 | 0.854 | 0.863 | 0.856 ± 0.006 | 0.719 |
+
+Paired differences (shipped minus other, same users, reviews 2 to 15):
+
+| Compared with | Mean | 95% interval | Users better / worse |
+| --- | --- | --- | --- |
+| engine order (baseline) | +0.0557 | ±0.0055 | 274 / 26 |
+| vote ratio per rule | +0.0030 | ±0.0022 | 164 / 134 |
+| Beta posterior per rule | +0.0032 | ±0.0022 | 169 / 128 |
+| Thompson sampling, rule + kind | +0.0071 | ±0.0027 | 198 / 102 |
+| online logistic regression | +0.0049 | ±0.0026 | 186 / 112 |
+
+No method pushed a pinned finding (confirmed or high severity) out of the top 8: 0 of 9,221 cases. Ranking 400 findings with 300 stored votes: 0.034 ms p50, 0.080 ms p95; the stored state for 300 votes is 18 KB; `feedback.js` is 6.9 KB.
+
 ## Speed and size
 
 Script: `node ml/benchmark.mjs [--base <git ref>]` (results in `benchmark.json`). Input: 26 real Python and Java files, 10,498 lines. Medians of 5 processes × 7 runs. Machine: Apple M5, 10 cores, 16 GB, Node 26.5, macOS. The baseline engine is loaded from git (v0.2, commit fbf9d89, by default; the 3.3 column comes from `--base` at the 3.3 merge).

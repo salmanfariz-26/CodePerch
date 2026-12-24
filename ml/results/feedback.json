@@ -1,0 +1,97 @@
+{
+ "about": "Simulated users on real findings; see the header of ml/pipeline/eval_feedback.mjs. Not real feedback data.",
+ "users": 300,
+ "reviews_per_user": 15,
+ "top": 8,
+ "projects": 440,
+ "findings": 7677,
+ "rules": 49,
+ "results": {
+  "engine order (baseline)": {
+   "ndcg_first_review": 0.813,
+   "ndcg_review_5": 0.8056,
+   "ndcg_review_15": 0.8008,
+   "ndcg_reviews_2_to_15": 0.8051,
+   "ndcg_reviews_2_to_15_ci95": 0.0079,
+   "top5_usefulness_reviews_2_to_15": 0.6688,
+   "important_pushed_out_of_top8": "0 of 9221"
+  },
+  "vote ratio per rule": {
+   "ndcg_first_review": 0.813,
+   "ndcg_review_5": 0.8526,
+   "ndcg_review_15": 0.8668,
+   "ndcg_reviews_2_to_15": 0.8578,
+   "ndcg_reviews_2_to_15_ci95": 0.0064,
+   "top5_usefulness_reviews_2_to_15": 0.7207,
+   "important_pushed_out_of_top8": "0 of 9221"
+  },
+  "Beta posterior per rule": {
+   "ndcg_first_review": 0.813,
+   "ndcg_review_5": 0.8524,
+   "ndcg_review_15": 0.8655,
+   "ndcg_reviews_2_to_15": 0.8576,
+   "ndcg_reviews_2_to_15_ci95": 0.0064,
+   "top5_usefulness_reviews_2_to_15": 0.7202,
+   "important_pushed_out_of_top8": "0 of 9221"
+  },
+  "Beta posterior, rule + kind (shipped, docs/feedback.js)": {
+   "ndcg_first_review": 0.813,
+   "ndcg_review_5": 0.8494,
+   "ndcg_review_15": 0.8684,
+   "ndcg_reviews_2_to_15": 0.8608,
+   "ndcg_reviews_2_to_15_ci95": 0.0062,
+   "top5_usefulness_reviews_2_to_15": 0.7231,
+   "important_pushed_out_of_top8": "0 of 9221"
+  },
+  "Thompson sampling, rule + kind": {
+   "ndcg_first_review": 0.8117,
+   "ndcg_review_5": 0.8407,
+   "ndcg_review_15": 0.8625,
+   "ndcg_reviews_2_to_15": 0.8537,
+   "ndcg_reviews_2_to_15_ci95": 0.0063,
+   "top5_usefulness_reviews_2_to_15": 0.7167,
+   "important_pushed_out_of_top8": "0 of 9221"
+  },
+  "online logistic regression": {
+   "ndcg_first_review": 0.813,
+   "ndcg_review_5": 0.8541,
+   "ndcg_review_15": 0.8625,
+   "ndcg_reviews_2_to_15": 0.8559,
+   "ndcg_reviews_2_to_15_ci95": 0.0061,
+   "top5_usefulness_reviews_2_to_15": 0.7188,
+   "important_pushed_out_of_top8": "0 of 9221"
+  }
+ },
+ "paired_ndcg_reviews_2_to_15": {
+  "shipped minus engine order (baseline)": {
+   "mean": 0.0557,
+   "ci95": 0.0055,
+   "users_better": 274,
+   "users_worse": 26
+  },
+  "shipped minus vote ratio per rule": {
+   "mean": 0.003,
+   "ci95": 0.0022,
+   "users_better": 164,
+   "users_worse": 134
+  },
+  "shipped minus Beta posterior per rule": {
+   "mean": 0.0032,
+   "ci95": 0.0022,
+   "users_better": 169,
+   "users_worse": 128
+  },
+  "shipped minus Thompson sampling, rule + kind": {
+   "mean": 0.0071,
+   "ci95": 0.0027,
+   "users_better": 198,
+   "users_worse": 102
+  },
+  "shipped minus online logistic regression": {
+   "mean": 0.0049,
+   "ci95": 0.0026,
+   "users_better": 186,
+   "users_worse": 112
+  }
+ }
+}

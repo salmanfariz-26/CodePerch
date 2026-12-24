@@ -37,7 +37,8 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     try t.testLogicAndComplexity()
     try t.testAcrossFiles()
     try t.testScopesBindingAndIdentity()
-    print("15 local checks passed")
+    try t.testFeedback()
+    print("16 local checks passed")
   }
   func testClassifier() throws {
     let root = try folder()
@@ -80,6 +81,44 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     let growth = report.findings.first { $0.path == "fib.py" && $0.title == "Exponential recursion" }
     equal(growth?.kind, .complexity)
     equal(growth?.kind.group, .speed)
+  }
+  // 3.6: feedback runs the shared docs/feedback.js and keeps pinned findings in place.
+  func testFeedback() throws {
+    let dir = try folder()
+    try write("import os\ndef f(xs):\n    if xs == None:\n        return sorted(xs)[0]\n    eval(xs)\n", "a.py", dir)
+    let found = try Scanner.scan(dir).findings.filter { $0.path == "a.py" }
+    let suite = "perch-checks-\(UUID().uuidString)"
+    let defaults = try expectValue(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let fb = Feedback(defaults: defaults)
+    let before = fb.order(found, project: "demo").map(\.finding.id)
+    equal(before, found.map(\.id))
+    let pinned = try expectValue(found.first { fb.pinned($0) })
+    let free = found.filter { !fb.pinned($0) }
+    expect(free.count >= 2)
+    fb.record(free[0], .incorrect)
+    equal(fb.verdict(free[0]), .incorrect)
+    let after = fb.order(found, project: "demo")
+    equal(after.last?.finding.id, free[0].id)
+    equal(after.firstIndex { $0.finding.id == pinned.id }, found.firstIndex { $0.id == pinned.id })
+    expect(after.last?.reason?.contains("your feedback") == true)
+    // Hidden per project; pinned rules can't be hidden.
+    fb.hideRule(free[1].rule, project: "demo")
+    fb.hideRule(pinned.rule, project: "demo")
+    let shown = fb.order(found, project: "demo").map(\.finding.id)
+    expect(!shown.contains(free[1].id) && shown.contains(pinned.id))
+    equal(fb.order(found, project: "other").count, found.count)
+    // Stored as rule names and counts, never code or paths; survives a restart; resets.
+    let saved = defaults.string(forKey: "perch-feedback-v1") ?? ""
+    expect(!saved.contains("a.py") && !saved.contains("sorted") && !saved.contains("eval(xs)"))
+    equal(Feedback(defaults: defaults).verdict(free[0]), .incorrect)
+    fb.reset()
+    equal(fb.order(found, project: "demo").map(\.finding.id), before)
+    expect(fb.isEmpty)
+  }
+  func expectValue<T>(_ v: T?, line: UInt = #line) throws -> T {
+    guard let v else { throw CocoaError(.featureUnsupported) }
+    return v
   }
   func testScopesBindingAndIdentity() throws {
     let root = try folder()

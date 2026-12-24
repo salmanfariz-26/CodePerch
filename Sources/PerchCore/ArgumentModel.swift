@@ -60,7 +60,8 @@ enum SharedEngine {
           classifier: row["ml"] as? Bool ?? false,
           certainty: Certainty(rawValue: row["certainty"] as? String ?? "") ?? .likely,
           why: row["why"] as? String ?? "",
-          identity: row["id"] as? String ?? "", fingerprint: row["fingerprint"] as? String ?? ""))
+          identity: row["id"] as? String ?? "", fingerprint: row["fingerprint"] as? String ?? "",
+          rule: row["rule"] as? String ?? "", severity: row["severity"] as? String ?? ""))
     }
     return findings
   }

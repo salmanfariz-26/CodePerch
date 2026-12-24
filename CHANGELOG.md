@@ -1,5 +1,39 @@
 # Changelog
 
+## 3.6
+
+Local feedback learning, in the browser and the Mac app.
+
+### Feedback on findings
+
+- Each finding can be marked **Helpful**, **Not correct** or **Intended**, hidden once, or hidden as a rule for one project. Pressing a verdict again takes it back, and a new verdict replaces the old one.
+- Findings from a rule you marked move up or down for you. A little of it carries to other rules of the same kind. Every moved finding says why, with a link to your feedback.
+- Confirmed findings, syntax errors and high-severity findings are pinned: they stay in the slot the engine gave them, can't be hidden by rule, and their votes don't change any ranking. Feedback fades with a half-life of 120 days, so nothing is pushed down for good.
+- With no feedback the order is exactly the engine's order.
+- "Your feedback" (web: under •••; Mac: in the help panel and ••• menu) explains the effect, lists your verdicts per rule and the rules hidden in this project, and resets everything in two steps.
+
+### Privacy
+
+- Feedback is kept only in the browser's local storage or the Mac's preferences, as rule names, counts, timestamps and fingerprint hashes. No code, file names, paths or messages are stored. Project names are kept as hashes. Nothing is sent anywhere, and no account is needed. A test checks the stored state for code and paths.
+- One file, `docs/feedback.js`, ranks for both apps; the Mac app runs it in JavaScriptCore.
+
+### How the method was chosen
+
+`ml/pipeline/eval_feedback.mjs` compares six ways of ranking on the engine's real findings for 440 projects from the corpus, with 300 simulated users whose tastes are drawn independently of a finding's certainty or severity. Simulated users are not real people; the numbers show how fast each method adapts to a known taste, not how much real users will gain. NDCG@8 over reviews 2 to 15:
+
+| Method | NDCG@8 | Pinned findings pushed out of the top 8 |
+| --- | --- | --- |
+| Engine order (baseline) | 0.805 | 0 |
+| Vote ratio per rule | 0.858 | 0 |
+| Beta posterior per rule | 0.858 | 0 |
+| **Beta posterior, rule + kind (shipped)** | **0.861** | 0 |
+| Thompson sampling, rule + kind | 0.854 | 0 |
+| Online logistic regression | 0.856 | 0 |
+
+The shipped method beats the baseline by 0.056 (95% interval ±0.005; 274 of 300 users better, 26 worse) and each alternative by 0.003 to 0.007, small but outside the paired 95% intervals. Thompson sampling explores at random, so a user would see the order change without giving feedback; it also scored lowest of the learners. Ranking 400 findings with 300 votes takes 0.03 ms (p50).
+
+An earlier version of the comparison drew the simulated tastes from the same certainty and severity prior the learners started from, and let pinned findings jump to the top; together that gave every learner a fake head start (0.947 against 0.821 on the first review, before any feedback). Both were removed.
+
 ## 3.5.1
 
 Fixes for four reported bugs. Each has a regression test that failed before the fix.

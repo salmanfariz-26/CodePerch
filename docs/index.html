@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="scope.js" defer></script>
 <script src="demo.js" defer></script>
+<script src="feedback.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -31,6 +32,7 @@
       <div id="menu" hidden>
         <button id="files" data-icon="file">Select files</button>
         <button id="try" data-icon="refresh">Load sample</button>
+        <button id="learn" data-icon="check">Your feedback</button>
         <button id="clear" data-icon="close">Clear workspace</button>
       </div>
       <input type="file" multiple webkitdirectory id="folder" hidden>
@@ -55,6 +57,13 @@
 <textarea id="code" rows="11" placeholder="Paste a function and its callers here…" aria-label="Code to review" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
 <div class="row"><small>128 KB maximum</small><button class="primary" id="run">Review code</button></div>
 </dialog>
+<dialog id="prefs" aria-labelledby="prefs-title"><div class="row"><h2 id="prefs-title">Your feedback</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
+<p>Marking findings <b>Helpful</b>, <b>Not correct</b> or <b>Intended</b> moves findings from the same rule up or down for you. A little of it also carries to other rules of the same kind. Old feedback fades over about four months.</p>
+<p>Confirmed findings, syntax errors and high-severity findings never move and can’t be hidden by rule. Feedback is kept only in this browser, as rule names and counts. No code, file names or paths are stored, and nothing is sent anywhere.</p>
+<div id="learned"></div>
+<p id="prefs-status" role="status"></p>
+<div class="row reset-row"><small>Clears every rule count and hidden rule.</small><button id="forget">Reset learned preferences</button></div>
+</dialog>
 <dialog id="info"><div class="row"><h2>How CodePerch works</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
 <p><b>Local review.</b> Open a source folder, choose files under ••• or paste code. This page processes files in memory. It doesn’t upload or run them. No account, model server or API key is needed.</p>
 <p><b>What’s learned?</b> A small neural network (3.6 KB of weights) looks for reversed arguments in JavaScript, TypeScript, Python and Java calls to functions defined in the same file. It learned from real open-source code and was tested on 120 real swapped-argument bug fixes, always scored by a model that had not seen that project. It caught 47 of them, about 2 in 5. In those projects it flagged about 1 in 1,000 correct argument pairs.</p>
@@ -62,6 +71,7 @@
 <p><b>Coverage.</b> Python and plain JavaScript get parser-backed syntax checks. JS, TS, JSX, TSX and Python have the most checks, including security patterns, inefficient loops and likely misspelled names. Java gets the argument model. Swift, Kotlin, C# and Rust have a few patterns.</p>
 <p><b>Across files.</b> A project review links each file’s imports to the files they name, in Python, JavaScript, TypeScript and Java. It then flags imported names that don’t exist, calls into another file with too many, too few or misnamed arguments, swapped arguments in those calls, and files that import each other. The finding shows the other file’s code next to the call.</p>
 <p><b>Logic and complexity.</b> Python, JavaScript, TypeScript and Java are also checked for conditions that are always true or always false, repeated branches, cases that fall through, values assigned to themselves, results thrown away and lists changed while being looped over. Each function gets a branch count (cyclomatic complexity), nesting depth and length, and nested loops that search for a match are marked with their growth, such as O(n × m). The branch count matched Python’s own parser on 99.9% of 74,000 real functions.</p>
+<p><b>Your feedback.</b> Mark a finding Helpful, Not correct or Intended, or hide a rule for one project. Findings from that rule then move up or down for you. Confirmed and high-severity findings never move. Feedback stays in this browser as rule names and counts. Reset it under ••• then Your feedback.</p>
 <p><b>Scope.</b> Up to 400 files, 128 KB each, 4 MB total and 12,000 entries. Hidden files, common build folders and some secret patterns are skipped. A root .perchignore supports exact relative paths. Git ignores are not applied.</p>
 <p><b>Live features.</b> Supported desktop browsers can watch a folder while this page is open and float a review above your editor. Other browsers review a snapshot. Select the folder again to refresh.</p>
 </dialog>

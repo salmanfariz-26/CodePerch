@@ -58,11 +58,16 @@ public struct Finding: Identifiable, Equatable, Sendable {
   public var muteKey: String { fingerprint.isEmpty ? id : fingerprint }
   public let identity: String
   public let fingerprint: String
+  /// The rule that raised it and its severity (low, medium, high), for feedback ranking.
+  public let rule: String
+  public let severity: String
   public init(
     _ kind: Kind, _ title: String, _ reason: String, _ action: String, _ path: String, _ line: Int,
     ai: Bool = false, classifier: Bool = false, certainty: Certainty = .likely, why: String = "",
-    identity: String = "", fingerprint: String = ""
+    identity: String = "", fingerprint: String = "", rule: String = "", severity: String = ""
   ) {
+    self.rule = rule.isEmpty ? title : rule
+    self.severity = severity
     self.identity = identity
     self.fingerprint = fingerprint
     self.certainty = certainty

@@ -52,6 +52,10 @@ function stored(){try{localStorage.removeItem('perch-dismissed');return new Set(
 function persist(){try{localStorage.setItem('perch-dismissed-v2',JSON.stringify([...muted].slice(-2000)))}catch{}}
 let handle=null, cache=new Map(), epoch=0, worker, busy=false, paused=false, pip=null
 let notes=[], sources=[], muted=stored(), ideas=false, active='', visible=[], request=0
+// Feedback stays in this browser: rule names, counts and fingerprint hashes, never code (docs/feedback.js).
+let prefs=PerchFeedback.load((()=>{try{return localStorage.getItem('perch-feedback-v1')}catch{return null}})())
+function keep(){try{localStorage.setItem('perch-feedback-v1',PerchFeedback.save(prefs))}catch{}}
+const project=()=>digest('project:'+$('name').textContent)  // a hash, so folder names are not stored
 const key=n=>n.id||digest(JSON.stringify([n.path,n.line,n.title]))  // selection and navigation
 const mark=n=>n.fingerprint||key(n)  // dismissal
 function notice(message=''){$('notice').textContent=message;$('notice').hidden=!message}
@@ -62,7 +66,7 @@ function navigate(dir){
   document.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'})
 }
 function render(){
-  const remaining=notes.filter(n=>!muted.has(mark(n)))
+  const remaining=PerchFeedback.apply(prefs,notes.filter(n=>!muted.has(mark(n))),project()).notes
   const count=remaining.filter(n=>n.kind==='Feature').length
   $('ideas').querySelector('span').textContent=count
   $('issues').querySelector('span').textContent=remaining.length-count
@@ -80,7 +84,7 @@ function render(){
     const color=colors[n.kind]
     const b=el('button','note'), glyph=el('span','glyph '+color), text=el('div')
     glyph.append(icon(color,18))
-    text.append(el('strong','',n.title),el('small','',n.path.split('/').pop()+' · '+n.line+(n.certainty&&n.kind!=='Feature'?' · '+certainty[n.certainty]:'')))
+    text.append(el('strong','',n.title),el('small','',n.path.split('/').pop()+' · '+n.line+(n.certainty&&n.kind!=='Feature'?' · '+certainty[n.certainty]:'')+(n.personal?.demoted?' · Lower for you':'')))
     b.append(glyph,text)
     if(n.ml)b.append(el('span','machine','ML'))
     b.setAttribute('aria-current',n===current)
@@ -90,7 +94,7 @@ function render(){
   list.scrollTop=scroll
   const hidden=notes.length-remaining.length
   $('restore').hidden=!hidden
-  $('restore').textContent='Restore dismissed ('+hidden+')'
+  $('restore').textContent='Show hidden findings ('+hidden+')'
   detail($('detail'),current)
   if(pip && !pip.closed) detail(pip.document.querySelector('article'),current)
 }
@@ -126,6 +130,10 @@ function detail(panel,n){
     const f=n.falseAlarms, rate=f.count?'about '+f.count+' in '+f.of.toLocaleString():'none of '+f.of.toLocaleString()
     body.append(el('p','evidence','Model evidence: '+rate+' correct calls from projects the model never trained on scored this high. It reads names only, so check the meaning.'))
   }
+  if(n.personal){
+    const p=el('p','personal',n.personal.reason+' '), how=el('button','link','Your feedback')
+    how.onclick=openPrefs;p.append(how);body.append(p)
+  }
   const src=el('div','source')
   const lines=sources.find(s=>s.path===n.path).text.split(/\r\n?|\n/)
   const start=Math.max(0,Math.min(n.line-4,lines.length-7))
@@ -151,8 +159,62 @@ function detail(panel,n){
   if(n.suggestion)body.append(el('div','patch',n.suggestion))
   const bottom=el('div','bottom'), tools=el('div','tools')
   tools.append(button('Previous','left',()=>navigate(-1),true),el('span','',(visible.indexOf(n)+1)+' of '+visible.length),button('Next','right',()=>navigate(1),true))
-  bottom.append(button('Dismiss','close',()=>{muted.add(mark(n));persist();render()}),tools)
+  bottom.append(verdicts(n),tools)
   panel.append(head,body,bottom)
+}
+// Helpful / Not correct / Intended, plus hiding one finding or the whole rule in this project.
+function verdicts(n){
+  const box=el('div','verdicts'), chosen=PerchFeedback.verdictOf(prefs,n), pinned=PerchFeedback.exempt(n)
+  box.setAttribute('role','group');box.setAttribute('aria-label','Feedback on this finding')
+  for(const [v,label] of [['helpful','Helpful'],['incorrect','Not correct'],['intentional','Intended']]){
+    const b=el('button','verdict '+v,label)
+    b.setAttribute('aria-pressed',chosen===v)
+    b.title=pinned?'Saved. Confirmed and high-severity findings keep their place whatever the feedback.':'Saved in this browser. Changes how findings from this rule are ranked.'
+    b.onclick=()=>{prefs=PerchFeedback.record(prefs,n,chosen===v?null:v);keep();render()}
+    box.append(b)
+  }
+  const wrap=el('div','hide'), toggle=el('button','verdict','Hide'), menu=el('div','hide-menu')
+  toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-haspopup','true');menu.hidden=true
+  const close=()=>{menu.hidden=true;toggle.setAttribute('aria-expanded','false')}
+  toggle.onclick=e=>{e.stopPropagation();menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',!menu.hidden);if(!menu.hidden)menu.querySelector('button').focus()}
+  const one=el('button','','Hide this one');one.onclick=()=>{muted.add(mark(n));persist();render()}
+  const rule=el('button','',pinned?'This rule can\u2019t be hidden':'Hide this rule in this project')
+  rule.disabled=pinned
+  if(pinned)rule.title='Confirmed and high-severity findings are always shown.'
+  rule.onclick=()=>{prefs=PerchFeedback.hideRule(prefs,project(),n.rule||n.title);keep();render()}
+  menu.append(one,rule)
+  menu.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();close();toggle.focus()}}
+  menu.addEventListener('focusout',e=>{if(!wrap.contains(e.relatedTarget))close()})
+  wrap.append(toggle,menu);box.append(wrap)
+  return box
+}
+function openPrefs(){
+  const s=PerchFeedback.summary(prefs), list=$('learned'), hiddenHere=s.hiddenRules[project()]||[]
+  list.replaceChildren()
+  if(!s.rules.length&&!hiddenHere.length){list.append(el('p','quiet-note','No feedback yet. Mark a finding Helpful, Not correct or Intended and it shows up here.'))}
+  if(s.rules.length){
+    const t=el('table'), head=el('tr')
+    for(const h of ['Rule','Helpful','Not correct','Intended'])head.append(el('th','',h))
+    t.append(head)
+    for(const r of s.rules.slice(0,12)){const row=el('tr');row.append(el('td','',r.rule),el('td','',String(r.helpful)),el('td','',String(r.incorrect)),el('td','',String(r.intentional)));t.append(row)}
+    list.append(t)
+  }
+  if(hiddenHere.length){
+    list.append(el('h3','','Hidden in this project'))
+    for(const r of hiddenHere){
+      const row=el('div','row'), show=el('button','','Show again')
+      show.onclick=()=>{prefs=PerchFeedback.hideRule(prefs,project(),r,false);keep();render();openPrefs()}
+      row.append(el('span','',r),show);list.append(row)
+    }
+  }
+  const reset=$('forget');reset.textContent='Reset learned preferences';reset.dataset.armed=''
+  if(!$('prefs').open)$('prefs').showModal()
+}
+$('forget').onclick=()=>{
+  const b=$('forget')
+  if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Reset now? This can\u2019t be undone';return}
+  prefs=PerchFeedback.empty();keep();render();openPrefs()
+  $('prefs-status').textContent='Learned preferences were reset. Findings are back in the original order.'
 }
 function watchLabel(){
   $('watch').hidden=!handle
@@ -241,7 +303,10 @@ $('code').oninput=()=>$('code').setCustomValidity('')
 $('input').onclose=()=>{$('code').value='';$('code').setCustomValidity('')}
 $('files').onclick=()=>$('upload').click()
 $('more').onclick=()=>{$('menu').hidden=!$('menu').hidden;$('more').setAttribute('aria-expanded',!$('menu').hidden)}
-document.addEventListener('click',e=>{if(!$('more').contains(e.target)&&!$('menu').hidden)$('more').click()})
+document.addEventListener('click',e=>{
+  if(!$('more').contains(e.target)&&!$('menu').hidden)$('more').click()
+  for(const m of document.querySelectorAll('.hide-menu:not([hidden])'))if(!m.parentElement.contains(e.target)){m.hidden=true;m.previousSibling.setAttribute('aria-expanded','false')}
+})
 $('clear').onclick=()=>{reset('New review');$('metrics').textContent='No files selected'}
 $('try').onclick=()=>{reset('Checkout demo',true);analyze(sample)}
 $('issues').onclick=()=>{ideas=false;render()}
@@ -249,12 +314,17 @@ $('ideas').onclick=()=>{ideas=true;render()}
 $('filter').onchange=render
 $('restore').onclick=()=>{
   const ids=new Set(notes.map(mark));for(const k of [...muted])if(ids.has(k))muted.delete(k)
-  persist();render()
+  persist()
+  // Rules hidden in this project come back too.
+  if(prefs.hiddenRules[project()]){prefs={...prefs,hiddenRules:{...prefs.hiddenRules}};delete prefs.hiddenRules[project()];keep()}
+  render()
 }
+$('learn').onclick=()=>{$('more').click();$('prefs-status').textContent='';openPrefs()}
 $('about').onclick=$('how').onclick=()=>$('info').showModal()
 for(const close of document.querySelectorAll('.close'))close.onclick=()=>close.closest('dialog').close()
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!$('menu').hidden)$('more').click()
+  if(e.key==='Escape')for(const m of document.querySelectorAll('.hide-menu:not([hidden])'))m.hidden=true
   if(document.querySelector('dialog[open]')||e.target.tagName==='SELECT')return
   if(e.key==='ArrowLeft')navigate(-1)
   if(e.key==='ArrowRight')navigate(1)

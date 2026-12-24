@@ -40,7 +40,19 @@ extension AppDelegate {
     state.filter = .speed
     precondition(state.visible.count == 1 && state.active?.kind == .speed)
     state.filter = nil
-    print("Pause, watch, compact alert, dismiss, demo and navigation passed.")
+    // Feedback, in a throwaway store so the check never touches real preferences.
+    let suite = "perch-smoke-\(UUID().uuidString)"
+    state.feedback = Feedback(defaults: UserDefaults(suiteName: suite)!)
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let order = state.visible.map(\.id)
+    let movable = state.visible.first { !state.feedback.pinned($0) }!
+    state.give(movable, .incorrect)
+    precondition(state.visible.last?.id == movable.id && state.reason(movable) != nil)
+    state.give(movable, .incorrect)
+    precondition(state.visible.map(\.id) == order)
+    state.give(movable, .helpful)
+    state.selected = movable.id
+    print("Pause, watch, compact alert, dismiss, demo, navigation and feedback passed.")
     if realAI {
       state.runReview()
       state.stop()

@@ -99,6 +99,33 @@ dialog p{margin-top:15px}
 dialog select{margin:18px 10px}
 textarea{display:block;width:100%;background:#f5f7f6;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:15px;font:14px/1.6 var(--mono);resize:vertical;margin-bottom:18px}
 @media(max-width:970px){.workspace{grid-template-columns:37% minmax(0,1fr);gap:12px}.note{padding:10px 7px;gap:8px}.note strong{font-size:14px}.tabs{gap:16px;padding:0 14px}.content{padding:20px}.intro{margin:25px 0 20px}}
+/* feedback */
+.verdicts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.verdict{height:32px;padding:0 11px;font-size:13px;border-color:var(--line);color:var(--sub)}
+.verdict[aria-pressed=true]{color:var(--ink);border-color:var(--ink);background:#eef0ee}
+.verdict.helpful[aria-pressed=true]{color:var(--mint);border-color:var(--mint);background:#e6f2ee}
+.hide{position:relative}
+.hide-menu{position:absolute;right:0;bottom:100%;margin-bottom:6px;z-index:3;background:#fff;padding:6px;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px #2222;display:flex;flex-direction:column;min-width:236px}
+.hide-menu button{border:0;justify-content:start;height:36px;font-size:13px}
+.hide-menu button:disabled{color:#8a9397;cursor:default;background:transparent}
+.personal{margin-top:10px;font-size:13px!important;color:var(--sub)!important;border-left:3px solid #e3d6cc;padding-left:10px}
+.link{border:0;background:none;height:auto;padding:0;font-size:13px;color:var(--mint);text-decoration:underline;text-underline-offset:2px;display:inline}
+.link:hover{background:none;color:#0c5745}
+#learned{margin-top:16px}
+#learned table{border-collapse:collapse;width:100%;font-size:14px}
+#learned th{text-align:left;font-weight:600;color:var(--sub);font-size:13px;padding:6px 8px;border-bottom:1px solid var(--line)}
+#learned td{padding:7px 8px;border-bottom:1px solid #eef0ee;overflow-wrap:anywhere}
+#learned td+td,#learned th+th{text-align:right;width:76px;font-variant-numeric:tabular-nums}
+@media(max-width:490px){#learned th{font-size:12px;padding:6px 4px}#learned td{padding:7px 4px}#learned td+td,#learned th+th{width:58px}}
+#learned h3{font-size:15px;margin:18px 0 6px}
+#learned .row{padding:5px 0;font-size:14px}
+#learned .row button{height:32px;font-size:13px}
+.quiet-note{color:var(--sub)!important}
+#prefs-status:empty{display:none}
+dialog .reset-row{margin-top:20px;padding-top:14px;border-top:1px solid var(--line);gap:12px}
+dialog .reset-row small{color:var(--sub);font-size:13px}
+#forget[data-armed="1"]{border-color:#a3241b;color:#a3241b}
+.bottom{flex-wrap:wrap;row-gap:8px}
 @media(max-width:780px){.workspace{display:flex;flex-direction:column;align-items:stretch}#list{max-height:204px}.note{min-height:66px}.top{height:60px}.brand{font-size:19px}.brand img{width:30px;height:30px}nav{gap:4px}nav .quiet{padding:0 6px}.tabs,.head{height:50px}.content h2,h2{font-size:21px}h1{font-size:26px}.source{font-size:12px}.line b{width:27px;margin-right:11px}.actions{gap:6px}.actions button{font-size:13px;padding:0 10px}footer{flex-wrap:wrap}.intro{gap:13px}.head{padding:0 14px}}
 .float article{border:0;border-radius:0}.float .content{padding:15px}.float .source{font-size:12px;margin:14px 0}.float .head{height:44px}
 @media(max-width:490px){nav .quiet{display:none}nav a.icon{padding:0;border:0;width:30px}#float{padding:0 9px}.intro .actions{gap:5px}.intro .actions button{padding:0 8px}.head{gap:5px}.bottom{padding:12px}.bottom .quiet{padding:0 5px}}

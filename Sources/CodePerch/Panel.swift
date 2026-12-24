@@ -54,6 +54,18 @@ struct Click: ButtonStyle {
     .opacity(configuration.isPressed ? 0.72 : 1)
   }
 }
+/// A feedback verdict: quiet until chosen, then outlined in the accent.
+struct Choice: ButtonStyle {
+  var on = false
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(.system(size: 11.5, weight: .semibold))
+      .foregroundStyle(on ? Color.aqua : Color.fog)
+      .frame(maxWidth: .infinity).frame(height: 28)
+      .background(on ? Color.aqua.opacity(0.12) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+      .overlay(RoundedRectangle(cornerRadius: 8).stroke(on ? Color.aqua.opacity(0.7) : .clear))
+      .opacity(configuration.isPressed ? 0.72 : 1)
+  }
+}
 struct PerchView: View {
   @ObservedObject var s: Session
   private func icon(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
@@ -118,10 +130,12 @@ struct PerchView: View {
         Button("Load sample cart", action: s.demo)
         Button("About & privacy") { s.showInfo = true }
         if s.folder != nil {
-          Button("Restore dismissed notes") {
-            s.muted = []
-            s.filter = nil
-          }
+          Button("Show hidden notes") { s.showHidden() }
+        }
+        if !s.feedback.isEmpty {
+          Button("Reset learned preferences") { s.resetFeedback() }
+        }
+        if s.folder != nil {
           Button("Stop reviewing") { s.stop() }
         }
         Divider()
@@ -172,6 +186,9 @@ struct PerchView: View {
         )
         Text(
           "Limits · 400 files, about 4 MB total, 128 KB per file. Hidden files, links, common build folders and some credential-like text are skipped. Git ignores are not applied. Add relative paths to .perchignore, one per line. No wildcards."
+        )
+        Text(
+          "Feedback · Mark a note Helpful, Not correct or Intended, or hide its rule in this project. Notes from that rule then move up or down for you, and a little of it carries to rules of the same kind. Confirmed and high-severity notes never move. Feedback stays on this Mac as rule names and counts, fades over about four months, and can be reset from the ••• menu."
         )
         Text(
           "AI review sends only the previewed excerpts and your question to Ollama at 127.0.0.1. Check the preview for secrets. The assistant never runs code from the folder. Verify all suggestions."
@@ -249,7 +266,7 @@ struct PerchView: View {
           : "Try a local AI review for deeper feedback. You can ask a specific question before sending the excerpts."
       ).foregroundStyle(Color.fog)
       if !s.muted.isEmpty {
-        Button("Restore dismissed notes") { s.muted = [] }.buttonStyle(Click())
+        Button("Show hidden notes") { s.showHidden() }.buttonStyle(Click())
       }
     }.padding(.vertical, 28)
   }
@@ -274,6 +291,10 @@ struct PerchView: View {
       if !n.why.isEmpty {
         Text(n.why).font(.system(size: 12.5)).foregroundStyle(Color.fog.opacity(0.85)).lineSpacing(2)
           .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+      }
+      if let why = s.reason(n) {
+        Label(why, systemImage: "person.crop.circle.badge.checkmark").font(.system(size: 12))
+          .foregroundStyle(Color.fog).fixedSize(horizontal: false, vertical: true)
       }
       codeBox(n)
       Text(n.kind == .idea ? "HOW TO START" : "SUGGESTED CHANGE").font(
@@ -328,9 +349,25 @@ struct PerchView: View {
           } label: {
             Label(s.copied ? "Copied" : "Copy note", systemImage: "doc.on.doc")
           }.buttonStyle(Click())
-          icon("eye.slash", "Dismiss this note") {
-            s.muted.insert(n.muteKey)
-            s.selected = nil
+          Menu {
+            Button("Hide this one") {
+              s.muted.insert(n.muteKey)
+              s.selected = nil
+            }
+            Button(s.feedback.pinned(n) ? "Confirmed and high-severity rules stay visible" : "Hide this rule in this project") {
+              s.hideRule(n)
+            }.disabled(s.feedback.pinned(n))
+          } label: {
+            Image(systemName: "eye.slash").foregroundStyle(Color.fog)
+          }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 23).help("Hide")
+            .accessibilityLabel("Hide")
+        }
+        HStack(spacing: 6) {
+          let chosen = { _ = s.learned; return s.feedback.verdict(n) }()
+          ForEach(Feedback.Verdict.allCases, id: \.self) { v in
+            Button(v.name) { s.give(n, v) }.buttonStyle(Choice(on: chosen == v))
+              .accessibilityAddTraits(chosen == v ? .isSelected : [])
+              .help(s.feedback.pinned(n) ? "Saved. This note keeps its place." : "Saved on this Mac. Changes how this rule is ranked for you.")
           }
         }
       }

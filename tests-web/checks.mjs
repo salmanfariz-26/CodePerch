@@ -11,6 +11,7 @@ import '../docs/project.js'
 import '../docs/engine.js'
 import '../docs/scope.js'
 import '../docs/demo.js'
+import '../docs/feedback.js'
 const {review} = PerchEngine
 const findings = (path, text) => review([{path, text}]).notes
 const titles = (path, text) => findings(path, text).map(n => n.title)
@@ -273,6 +274,50 @@ check('session cache clearing', () => {
   s.clear()
   assert.deepEqual(s.sizes(), {cache: 0, split: 0})
   assert.equal(s.review(files).analyzed, 2)
+})
+
+// ---- 3.6: local feedback learning
+check('feedback learning', () => {
+  const F = PerchFeedback, t0 = Date.UTC(2027, 0, 1), day = 864e5
+  const a = {rule: 'Full sort for one item', kind: 'Performance', certainty: 'likely', severity: 'low', fingerprint: 'fa', path: 'src/secret/cart.py', line: 4, title: 'Full sort for one item', reason: 'sorted(prices)[0]'}
+  const b = {rule: 'Silent error handling', kind: 'Bug risk', certainty: 'likely', severity: 'medium', fingerprint: 'fb', path: 'x.py', line: 9}
+  const c = {rule: 'Unused import', kind: 'Cleanup', certainty: 'possible', severity: 'low', fingerprint: 'fc', path: 'x.py', line: 1}
+  const pinned = {rule: 'Missing argument', kind: 'Error', certainty: 'confirmed', severity: 'high', fingerprint: 'fp', path: 'x.py', line: 2}
+  const high = {rule: 'Code built from text is executed', kind: 'Security', certainty: 'likely', severity: 'high', fingerprint: 'fh', path: 'x.py', line: 3}
+  const list = [a, pinned, b, high, c]
+  const order = s => F.apply(s, list, 'p', t0 + day).notes.map(n => n.fingerprint)
+  // No feedback: the engine's order, untouched.
+  assert.deepEqual(order(F.empty()), ['fa', 'fp', 'fb', 'fh', 'fc'])
+  // "Not correct" on a moves it down; pinned findings keep their exact slots.
+  let s = F.record(F.empty(), a, 'incorrect', t0)
+  assert.deepEqual(order(s), ['fb', 'fp', 'fc', 'fh', 'fa'])
+  // Changing your mind replaces the vote; undoing it restores the order.
+  s = F.record(s, a, 'helpful', t0); assert.equal(F.verdictOf(s, a), 'helpful')
+  assert.equal(s.rules[a.rule].down, 0)
+  s = F.record(s, a, null, t0); assert.deepEqual(order(s), ['fa', 'fp', 'fb', 'fh', 'fc'])
+  // Pinned findings record the vote but never learn, move or hide.
+  s = F.record(F.empty(), pinned, 'incorrect', t0); s = F.record(s, high, 'incorrect', t0)
+  assert.deepEqual(s.rules, {}); assert.deepEqual(order(s), ['fa', 'fp', 'fb', 'fh', 'fc'])
+  s = F.hideRule(F.empty(), 'p', pinned.rule); s = F.hideRule(s, 'p', high.rule); s = F.hideRule(s, 'p', c.rule)
+  const shown = F.apply(s, list, 'p', t0)
+  assert.deepEqual(shown.notes.map(n => n.fingerprint), ['fa', 'fp', 'fb', 'fh']); assert.deepEqual(shown.hidden.map(n => n.fingerprint), ['fc'])
+  // Hiding is per project.
+  assert.equal(F.apply(s, list, 'other', t0).notes.length, 5)
+  // Kind sharing: feedback on one cleanup rule nudges another cleanup rule.
+  s = F.record(F.empty(), c, 'incorrect', t0)
+  assert.ok(F.score(s, {...c, rule: 'Other cleanup'}, t0) < 0.5)
+  // Feedback fades: after two half-lives a single vote counts a quarter (rule 0.25, kind 0.5 x 0.25).
+  s = F.record(F.empty(), a, 'incorrect', t0)
+  assert.ok(Math.abs((0.5 - F.score(s, a, t0 + 2 * F.HALF_LIFE_DAYS * day)) - (0.5 - 2 / 4.375)) < 1e-9)
+  // The stored state holds no code, paths or messages.
+  s = F.record(F.empty(), a, 'helpful', t0)
+  const saved = F.save(s)
+  for (const leak of ['secret', 'cart', 'sorted', 'prices', 'src/']) assert.ok(!saved.includes(leak), leak)
+  // Round trip, and a broken or old store starts fresh.
+  assert.deepEqual(F.load(saved), s); assert.deepEqual(F.load('{bad'), F.empty()); assert.deepEqual(F.load({version: 0}), F.empty())
+  // Every move comes with a reason.
+  const moved = F.apply(F.record(F.empty(), a, 'incorrect', t0), list, 'p', t0).notes.find(n => n.fingerprint === 'fa')
+  assert.equal(moved.personal.moved, 'down'); assert.match(moved.personal.reason, /your feedback/)
 })
 
 // ---- across files: imports, calls into other files, cycles (docs/project.js)

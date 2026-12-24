@@ -17,6 +17,9 @@ final class Session: ObservableObject {
   @Published var selected: String?
   @Published var filter: Kind?
   @Published var muted = Set<String>()
+  /// Feedback on findings, kept on this Mac (docs/feedback.js through JavaScriptCore).
+  var feedback = Feedback()
+  @Published var learned = 0
   @Published var showRequest = false
   @Published var showInfo = false
   @Published var changed = 0
@@ -29,15 +32,39 @@ final class Session: ObservableObject {
   private var reviewEpoch = UUID()
   private var job: Task<Void, Never>?
   private var timer: Timer?
-  var all: [Finding] {
+  var placed: [Feedback.Placed] {
+    _ = learned
     let fresh = ai.filter { !muted.contains($0.muteKey) }
-    return fresh
+    let base =
+      fresh
       + report.findings.filter { local in
         !muted.contains(local.muteKey)
           && !fresh.contains(where: {
             $0.line == local.line && $0.path == local.path && $0.kind == local.kind
           })
       }
+    return feedback.order(base, project: name)
+  }
+  var all: [Finding] { placed.map(\.finding) }
+  func reason(_ n: Finding) -> String? { placed.first { $0.finding.id == n.id }?.reason }
+  func give(_ n: Finding, _ verdict: Feedback.Verdict) {
+    feedback.record(n, feedback.verdict(n) == verdict ? nil : verdict)
+    learned += 1
+  }
+  func hideRule(_ n: Finding) {
+    feedback.hideRule(n.rule, project: name)
+    selected = nil
+    learned += 1
+  }
+  func showHidden() {
+    muted = []
+    filter = nil
+    for rule in feedback.hiddenRules(project: name) { feedback.hideRule(rule, project: name, hidden: false) }
+    learned += 1
+  }
+  func resetFeedback() {
+    feedback.reset()
+    learned += 1
   }
   var visible: [Finding] { all.filter { filter == nil || filter == $0.kind.group } }
   var active: Finding? { visible.first(where: { $0.id == selected }) ?? visible.first }
