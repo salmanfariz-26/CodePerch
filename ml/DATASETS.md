@@ -49,3 +49,7 @@ Since 3.8 every row also carries `call`, an id shared by the pairs of one call, 
 ## Reproducing
 
 See [README.md](README.md#reproduce). Fetching uses public GitHub endpoints; Python blobs are read through the GitHub API with the user's own `gh` login, which is never printed or stored.
+
+## 3.8.1 cleaning
+
+`ml/pipeline/eval_v381.py` applies these at evaluation time; `candidates.jsonl` itself is unchanged, so 3.3 to 3.8 results stay reproducible. Dropped: 38 corpus calls that are the buggy line at an earlier revision (and their 38 synthetic twins), 251 synthetic swaps that correct code writes in that order, 4 real bug/fix pairs whose bug is another entry's fix, and, from evaluation only, 1,032 corpus calls (and twins) in validation or test forks of a training repository. Counts by category: `ml/results/data_audit.json`. No new third-party data was added.

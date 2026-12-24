@@ -72,8 +72,16 @@ Offline Python scripts build the dataset, train and compare models, and export `
 | `node tests-web/checks.mjs` | Engine, model parity, cross-file links (positive and negative cases, incremental re-link), syntax (including TypeScript, TSX and JSX), semantics on the syntax tree and across files, every rule family with positive and negative cases, ranking, incremental cache, hostile input, folder scope |
 | `node ml/evaluate.mjs --check` | The 30 hand-written swapped-argument pairs: fails on any false alarm or fewer than 19 caught |
 | `ml/.venv/bin/python -m pytest -q ml/tests` | Python features and parity with JavaScript, Python call binding, the 3.8 type extraction |
+| `ml/.venv/bin/python ml/pipeline/audit_data.py` | Local only (reads the git-ignored corpus): label conflicts, duplicates and leakage across splits, as counts in `ml/results/data_audit.json` |
+| `ml/.venv/bin/python ml/pipeline/eval_v381.py` | Local only: the model on cleaned data, thresholds from validation projects only, pair-level and whole-call results (`ml/results/metrics_v381.json`) |
 | `swift run PerchChecks` | Swift scanner, exclusions, shared engine in JavaScriptCore (including the parser and semantic checks), Ollama citation checks |
 | `swift run CodePerch --check-ui` | Panel: watching, pause, compact alert, dismissal, demo, navigation, filters |
-| `python3 tests-web/browser.py` | Needs Python Playwright: the web app end to end, including the worker and dismissals per workspace |
+| `python3 tests-web/browser.py` | Needs Python Playwright: the web app end to end, including the worker, dismissals per workspace, and a review with the syntax-tree parser blocked |
 
 GitHub Actions (`.github/workflows/ci.yml`) runs all of these on every pull request and on pushes to main: the Node checks and regression set, the Python tests (model parity first), the browser test in Chromium, and the Swift build, checks and interface checks on macOS. It needs no secrets and downloads no datasets; the evaluations that read third-party corpora (`ml/pipeline/eval_*.mjs`) stay local.
+
+## Failure behaviour (3.8.1)
+
+- **Parser missing.** The worker loads `@babel/parser` first and acorn only if that fails. Whether the tree parser loaded is returned with every review (`tree`); without it, line rules and the model still run, syntax errors and checks on the syntax tree are skipped, and the page says so. The Mac app bundles the parser, so it is never fetched.
+- **Built-ins.** Checks on the syntax tree treat `Math`, `Promise`, `fetch` and `undefined` as built-ins only when scope resolution finds no declaration for the name. Line rules that depend on a built-in (`NaN`, `parseInt`, `Array`, and Python's `sorted`, `range`, `len`) skip a file that declares or imports that name.
+- **Stored feedback.** `PerchFeedback.load` keeps only well-formed votes and hidden-rule lists, so a damaged value in storage drops those entries instead of breaking every review.

@@ -282,3 +282,20 @@ node ml/benchmark.mjs
 ```
 
 `eval_semantic.mjs` reads TypeScript sources from an installed `node_modules` (set `PERCH_NPM`), and `PERCH_TS_DIRS` adds your own projects, reported as counts only. The others need the fetched corpus (see [README.md](README.md#reproduce)). Without it, `benchmark.mjs` falls back to the repository's own JavaScript and says so in its output.
+
+## 3.8.1: stabilization
+
+**False alarms on real code.** Whole engine, 3.8 against 3.8.1, on 3,000 JavaScript and TypeScript files from installed packages and 1,263 Python corpus files. New findings: 68 `for k in d.keys():` cleanups and 7 `range(len(x) + 1)` loops, all on loop header lines that 3.8 skipped, and checked by hand as correct. "Loop runs one step too far" gained 3 hits on path parsers that use `i === length` as an end marker; the rule now skips loops whose body compares the index with the length, and the 3 are gone. "Repeated block" moved by line shifts (+18, −13). Two new "Code built from text is executed" hits are on Python `for` headers that sort with `key=lambda p: eval(...)`, which is a real `eval`. On 11,283 real JavaScript files (1.31 million lines), the semantic checks give the same counts as 3.8: 32 constant comparisons, 17 unreachable code, 5 uninitialized, 2 null reads, 1 Promise misuse.
+
+**Audit of tricky inputs.** 36 hand-written cases over nested scopes, async code, imports, control flow and arithmetic; 3 were wrong in 3.8 (a Promise compared with `undefined`, `Math.floor(lo + hi / 2)`, an async arrow in a class field) and are fixed. A 3,000-deep array literal and 800 nested `if` blocks review without error.
+
+**Speed and memory** (Node 26, Apple M5, one process per run, median of 5 warm runs):
+
+| Input | Version | Load scripts | First review | Warm review | One file edited | Nothing changed | Heap after review |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 74 files, 25,570 lines | 3.7 | 12 ms | 588 ms | 444 ms | 9 ms | 7 ms | 13.5 MB |
+| 74 files, 25,570 lines | 3.8.1 | 13 ms | 614 ms | 487 ms | 9 ms | 8 ms | 12.2 MB |
+| 400 files, 90,194 lines | 3.7 | 8 ms | 1,389 ms | 1,201 ms | 22 ms | 20 ms | 26.3 MB |
+| 400 files, 90,194 lines | 3.8.1 | 9 ms | 1,500 ms | 1,249 ms | 26 ms | 24 ms | 31.6 MB |
+
+The 400-file input is the web edition's file limit, made of mongodb, zod, @babel/core, vitest and Next.js server sources. Process memory (RSS) stayed at 187 to 233 MB for both versions. In Chromium with the cache off (median of 5), the page loads in 16 ms from a local server and the demo review appears about 100 ms after the click, with a 3.0 MB page heap, the same as 3.7.

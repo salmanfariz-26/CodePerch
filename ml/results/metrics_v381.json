@@ -1,0 +1,778 @@
+{
+ "cleaning": {
+  "corpus identical to a real bug: corpus": 38,
+  "twin of a dropped corpus call: synthetic": 38,
+  "synthetic swap written that way in correct code: synthetic": 251,
+  "bug of one entry is the fix of another: realbug": 4,
+  "bug of one entry is the fix of another: realfix": 4,
+  "fork of a training project: corpus": 1032,
+  "fork of a training project: synthetic": 1032
+ },
+ "targets": [
+  0.001,
+  0.002
+ ],
+ "cv": {
+  "33": {
+   "D (3.3 architecture)": {
+    "pair": {
+     "0.001": {
+      "real_bugs": 116,
+      "bugs_flagged": 55,
+      "recall": 0.4741,
+      "recall_95ci": [
+       0.386,
+       0.564
+      ],
+      "fixes_flagged": 11,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 66,
+      "fpr": 0.00098,
+      "fpr_95ci": [
+       0.001,
+       0.001
+      ]
+     },
+     "0.002": {
+      "real_bugs": 116,
+      "bugs_flagged": 63,
+      "recall": 0.5431,
+      "recall_95ci": [
+       0.453,
+       0.631
+      ],
+      "fixes_flagged": 12,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 134,
+      "fpr": 0.002,
+      "fpr_95ci": [
+       0.002,
+       0.002
+      ]
+     }
+    },
+    "call": {
+     "0.001": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 100,
+      "buggy_calls": 116,
+      "buggy_flagged": 55,
+      "buggy_located": 55,
+      "fixed_calls": 116,
+      "fixed_flagged": 11,
+      "call_fpr": 0.0024,
+      "buggy_located_95ci": [
+       0.386,
+       0.564
+      ]
+     },
+     "0.002": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 181,
+      "buggy_calls": 116,
+      "buggy_flagged": 64,
+      "buggy_located": 63,
+      "fixed_calls": 116,
+      "fixed_flagged": 13,
+      "call_fpr": 0.00435,
+      "buggy_located_95ci": [
+       0.453,
+       0.631
+      ]
+     }
+    }
+   },
+   "TF (types, type-aware swaps)": {
+    "pair": {
+     "0.001": {
+      "real_bugs": 116,
+      "bugs_flagged": 55,
+      "recall": 0.4741,
+      "recall_95ci": [
+       0.386,
+       0.564
+      ],
+      "fixes_flagged": 8,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 67,
+      "fpr": 0.001,
+      "fpr_95ci": [
+       0.001,
+       0.001
+      ]
+     },
+     "0.002": {
+      "real_bugs": 116,
+      "bugs_flagged": 65,
+      "recall": 0.5603,
+      "recall_95ci": [
+       0.47,
+       0.647
+      ],
+      "fixes_flagged": 10,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 123,
+      "fpr": 0.00184,
+      "fpr_95ci": [
+       0.002,
+       0.002
+      ]
+     }
+    },
+    "call": {
+     "0.001": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 104,
+      "buggy_calls": 116,
+      "buggy_flagged": 55,
+      "buggy_located": 55,
+      "fixed_calls": 116,
+      "fixed_flagged": 8,
+      "call_fpr": 0.0025,
+      "buggy_located_95ci": [
+       0.386,
+       0.564
+      ]
+     },
+     "0.002": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 168,
+      "buggy_calls": 116,
+      "buggy_flagged": 66,
+      "buggy_located": 65,
+      "fixed_calls": 116,
+      "fixed_flagged": 12,
+      "call_fpr": 0.00403,
+      "buggy_located_95ci": [
+       0.47,
+       0.647
+      ]
+     }
+    }
+   },
+   "leaky_calls_left_out": 157
+  },
+  "34": {
+   "D (3.3 architecture)": {
+    "pair": {
+     "0.001": {
+      "real_bugs": 116,
+      "bugs_flagged": 56,
+      "recall": 0.4828,
+      "recall_95ci": [
+       0.394,
+       0.573
+      ],
+      "fixes_flagged": 12,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 73,
+      "fpr": 0.00109,
+      "fpr_95ci": [
+       0.001,
+       0.001
+      ]
+     },
+     "0.002": {
+      "real_bugs": 116,
+      "bugs_flagged": 64,
+      "recall": 0.5517,
+      "recall_95ci": [
+       0.461,
+       0.639
+      ],
+      "fixes_flagged": 12,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 130,
+      "fpr": 0.00194,
+      "fpr_95ci": [
+       0.002,
+       0.002
+      ]
+     }
+    },
+    "call": {
+     "0.001": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 105,
+      "buggy_calls": 116,
+      "buggy_flagged": 56,
+      "buggy_located": 56,
+      "fixed_calls": 116,
+      "fixed_flagged": 12,
+      "call_fpr": 0.00252,
+      "buggy_located_95ci": [
+       0.394,
+       0.573
+      ]
+     },
+     "0.002": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 176,
+      "buggy_calls": 116,
+      "buggy_flagged": 65,
+      "buggy_located": 64,
+      "fixed_calls": 116,
+      "fixed_flagged": 13,
+      "call_fpr": 0.00423,
+      "buggy_located_95ci": [
+       0.461,
+       0.639
+      ]
+     }
+    }
+   },
+   "TF (types, type-aware swaps)": {
+    "pair": {
+     "0.001": {
+      "real_bugs": 116,
+      "bugs_flagged": 57,
+      "recall": 0.4914,
+      "recall_95ci": [
+       0.402,
+       0.581
+      ],
+      "fixes_flagged": 8,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 64,
+      "fpr": 0.00095,
+      "fpr_95ci": [
+       0.001,
+       0.001
+      ]
+     },
+     "0.002": {
+      "real_bugs": 116,
+      "bugs_flagged": 67,
+      "recall": 0.5776,
+      "recall_95ci": [
+       0.487,
+       0.664
+      ],
+      "fixes_flagged": 9,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 123,
+      "fpr": 0.00184,
+      "fpr_95ci": [
+       0.002,
+       0.002
+      ]
+     }
+    },
+    "call": {
+     "0.001": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 98,
+      "buggy_calls": 116,
+      "buggy_flagged": 57,
+      "buggy_located": 57,
+      "fixed_calls": 116,
+      "fixed_flagged": 8,
+      "call_fpr": 0.00235,
+      "buggy_located_95ci": [
+       0.402,
+       0.581
+      ]
+     },
+     "0.002": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 168,
+      "buggy_calls": 116,
+      "buggy_flagged": 68,
+      "buggy_located": 67,
+      "fixed_calls": 116,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00403,
+      "buggy_located_95ci": [
+       0.487,
+       0.664
+      ]
+     }
+    }
+   },
+   "leaky_calls_left_out": 157
+  },
+  "35": {
+   "D (3.3 architecture)": {
+    "pair": {
+     "0.001": {
+      "real_bugs": 116,
+      "bugs_flagged": 55,
+      "recall": 0.4741,
+      "recall_95ci": [
+       0.386,
+       0.564
+      ],
+      "fixes_flagged": 11,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 80,
+      "fpr": 0.00119,
+      "fpr_95ci": [
+       0.001,
+       0.001
+      ]
+     },
+     "0.002": {
+      "real_bugs": 116,
+      "bugs_flagged": 64,
+      "recall": 0.5517,
+      "recall_95ci": [
+       0.461,
+       0.639
+      ],
+      "fixes_flagged": 12,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 128,
+      "fpr": 0.00191,
+      "fpr_95ci": [
+       0.002,
+       0.002
+      ]
+     }
+    },
+    "call": {
+     "0.001": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 119,
+      "buggy_calls": 116,
+      "buggy_flagged": 56,
+      "buggy_located": 55,
+      "fixed_calls": 116,
+      "fixed_flagged": 12,
+      "call_fpr": 0.00286,
+      "buggy_located_95ci": [
+       0.386,
+       0.564
+      ]
+     },
+     "0.002": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 175,
+      "buggy_calls": 116,
+      "buggy_flagged": 65,
+      "buggy_located": 64,
+      "fixed_calls": 116,
+      "fixed_flagged": 13,
+      "call_fpr": 0.0042,
+      "buggy_located_95ci": [
+       0.461,
+       0.639
+      ]
+     }
+    }
+   },
+   "TF (types, type-aware swaps)": {
+    "pair": {
+     "0.001": {
+      "real_bugs": 116,
+      "bugs_flagged": 53,
+      "recall": 0.4569,
+      "recall_95ci": [
+       0.369,
+       0.547
+      ],
+      "fixes_flagged": 8,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 72,
+      "fpr": 0.00107,
+      "fpr_95ci": [
+       0.001,
+       0.001
+      ]
+     },
+     "0.002": {
+      "real_bugs": 116,
+      "bugs_flagged": 66,
+      "recall": 0.569,
+      "recall_95ci": [
+       0.478,
+       0.655
+      ],
+      "fixes_flagged": 10,
+      "correct_pairs": 67026,
+      "correct_pairs_flagged": 119,
+      "fpr": 0.00178,
+      "fpr_95ci": [
+       0.001,
+       0.002
+      ]
+     }
+    },
+    "call": {
+     "0.001": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 107,
+      "buggy_calls": 116,
+      "buggy_flagged": 53,
+      "buggy_located": 53,
+      "fixed_calls": 116,
+      "fixed_flagged": 8,
+      "call_fpr": 0.00257,
+      "buggy_located_95ci": [
+       0.369,
+       0.547
+      ]
+     },
+     "0.002": {
+      "correct_calls": 41646,
+      "correct_calls_flagged": 164,
+      "buggy_calls": 116,
+      "buggy_flagged": 67,
+      "buggy_located": 66,
+      "fixed_calls": 116,
+      "fixed_flagged": 12,
+      "call_fpr": 0.00394,
+      "buggy_located_95ci": [
+       0.478,
+       0.655
+      ]
+     }
+    }
+   },
+   "leaky_calls_left_out": 157
+  }
+ },
+ "fixed_test": {
+  "33": {
+   "shipped 3.3 model, as it is": {
+    "threshold": 0.997034,
+    "pair": {
+     "real_bugs": 9,
+     "bugs_flagged": 4,
+     "recall": 0.4444,
+     "recall_95ci": [
+      0.189,
+      0.733
+     ],
+     "fixes_flagged": 0,
+     "correct_pairs": 9499,
+     "correct_pairs_flagged": 2,
+     "fpr": 0.00021,
+     "fpr_95ci": [
+      0.0,
+      0.001
+     ]
+    },
+    "call": {
+     "buggy_calls": 9,
+     "buggy_flagged": 4,
+     "buggy_located": 4,
+     "fixed_calls": 9,
+     "fixed_flagged": 0,
+     "correct_calls": 6713,
+     "correct_calls_flagged": 2,
+     "call_fpr": 0.0003,
+     "buggy_located_95ci": [
+      0.189,
+      0.733
+     ]
+    }
+   },
+   "D (3.3 architecture), retrained on cleaned data": {
+    "threshold": 0.997687,
+    "pair": {
+     "real_bugs": 9,
+     "bugs_flagged": 4,
+     "recall": 0.4444,
+     "recall_95ci": [
+      0.189,
+      0.733
+     ],
+     "fixes_flagged": 0,
+     "correct_pairs": 9499,
+     "correct_pairs_flagged": 2,
+     "fpr": 0.00021,
+     "fpr_95ci": [
+      0.0,
+      0.001
+     ]
+    },
+    "call": {
+     "buggy_calls": 9,
+     "buggy_flagged": 4,
+     "buggy_located": 4,
+     "fixed_calls": 9,
+     "fixed_flagged": 0,
+     "correct_calls": 6713,
+     "correct_calls_flagged": 2,
+     "call_fpr": 0.0003,
+     "buggy_located_95ci": [
+      0.189,
+      0.733
+     ]
+    }
+   },
+   "TF (types, type-aware swaps), retrained on cleaned data": {
+    "threshold": 0.983332,
+    "pair": {
+     "real_bugs": 9,
+     "bugs_flagged": 4,
+     "recall": 0.4444,
+     "recall_95ci": [
+      0.189,
+      0.733
+     ],
+     "fixes_flagged": 0,
+     "correct_pairs": 9499,
+     "correct_pairs_flagged": 19,
+     "fpr": 0.002,
+     "fpr_95ci": [
+      0.001,
+      0.003
+     ]
+    },
+    "call": {
+     "buggy_calls": 9,
+     "buggy_flagged": 4,
+     "buggy_located": 4,
+     "fixed_calls": 9,
+     "fixed_flagged": 0,
+     "correct_calls": 6713,
+     "correct_calls_flagged": 30,
+     "call_fpr": 0.00447,
+     "buggy_located_95ci": [
+      0.189,
+      0.733
+     ]
+    }
+   }
+  },
+  "34": {
+   "shipped 3.3 model, as it is": {
+    "threshold": 0.997034,
+    "pair": {
+     "real_bugs": 9,
+     "bugs_flagged": 4,
+     "recall": 0.4444,
+     "recall_95ci": [
+      0.189,
+      0.733
+     ],
+     "fixes_flagged": 0,
+     "correct_pairs": 9499,
+     "correct_pairs_flagged": 2,
+     "fpr": 0.00021,
+     "fpr_95ci": [
+      0.0,
+      0.001
+     ]
+    },
+    "call": {
+     "buggy_calls": 9,
+     "buggy_flagged": 4,
+     "buggy_located": 4,
+     "fixed_calls": 9,
+     "fixed_flagged": 0,
+     "correct_calls": 6713,
+     "correct_calls_flagged": 2,
+     "call_fpr": 0.0003,
+     "buggy_located_95ci": [
+      0.189,
+      0.733
+     ]
+    }
+   },
+   "D (3.3 architecture), retrained on cleaned data": {
+    "threshold": 0.997422,
+    "pair": {
+     "real_bugs": 9,
+     "bugs_flagged": 4,
+     "recall": 0.4444,
+     "recall_95ci": [
+      0.189,
+      0.733
+     ],
+     "fixes_flagged": 0,
+     "correct_pairs": 9499,
+     "correct_pairs_flagged": 2,
+     "fpr": 0.00021,
+     "fpr_95ci": [
+      0.0,
+      0.001
+     ]
+    },
+    "call": {
+     "buggy_calls": 9,
+     "buggy_flagged": 4,
+     "buggy_located": 4,
+     "fixed_calls": 9,
+     "fixed_flagged": 0,
+     "correct_calls": 6713,
+     "correct_calls_flagged": 2,
+     "call_fpr": 0.0003,
+     "buggy_located_95ci": [
+      0.189,
+      0.733
+     ]
+    }
+   },
+   "TF (types, type-aware swaps), retrained on cleaned data": {
+    "threshold": 0.98962,
+    "pair": {
+     "real_bugs": 9,
+     "bugs_flagged": 4,
+     "recall": 0.4444,
+     "recall_95ci": [
+      0.189,
+      0.733
+     ],
+     "fixes_flagged": 0,
+     "correct_pairs": 9499,
+     "correct_pairs_flagged": 16,
+     "fpr": 0.00168,
+     "fpr_95ci": [
+      0.001,
+      0.003
+     ]
+    },
+    "call": {
+     "buggy_calls": 9,
+     "buggy_flagged": 4,
+     "buggy_located": 4,
+     "fixed_calls": 9,
+     "fixed_flagged": 0,
+     "correct_calls": 6713,
+     "correct_calls_flagged": 27,
+     "call_fpr": 0.00402,
+     "buggy_located_95ci": [
+      0.189,
+      0.733
+     ]
+    }
+   }
+  },
+  "35": {
+   "shipped 3.3 model, as it is": {
+    "threshold": 0.997034,
+    "pair": {
+     "real_bugs": 9,
+     "bugs_flagged": 4,
+     "recall": 0.4444,
+     "recall_95ci": [
+      0.189,
+      0.733
+     ],
+     "fixes_flagged": 0,
+     "correct_pairs": 9499,
+     "correct_pairs_flagged": 2,
+     "fpr": 0.00021,
+     "fpr_95ci": [
+      0.0,
+      0.001
+     ]
+    },
+    "call": {
+     "buggy_calls": 9,
+     "buggy_flagged": 4,
+     "buggy_located": 4,
+     "fixed_calls": 9,
+     "fixed_flagged": 0,
+     "correct_calls": 6713,
+     "correct_calls_flagged": 2,
+     "call_fpr": 0.0003,
+     "buggy_located_95ci": [
+      0.189,
+      0.733
+     ]
+    }
+   },
+   "D (3.3 architecture), retrained on cleaned data": {
+    "threshold": 0.998146,
+    "pair": {
+     "real_bugs": 9,
+     "bugs_flagged": 4,
+     "recall": 0.4444,
+     "recall_95ci": [
+      0.189,
+      0.733
+     ],
+     "fixes_flagged": 0,
+     "correct_pairs": 9499,
+     "correct_pairs_flagged": 2,
+     "fpr": 0.00021,
+     "fpr_95ci": [
+      0.0,
+      0.001
+     ]
+    },
+    "call": {
+     "buggy_calls": 9,
+     "buggy_flagged": 4,
+     "buggy_located": 4,
+     "fixed_calls": 9,
+     "fixed_flagged": 0,
+     "correct_calls": 6713,
+     "correct_calls_flagged": 2,
+     "call_fpr": 0.0003,
+     "buggy_located_95ci": [
+      0.189,
+      0.733
+     ]
+    }
+   },
+   "TF (types, type-aware swaps), retrained on cleaned data": {
+    "threshold": 0.97705,
+    "pair": {
+     "real_bugs": 9,
+     "bugs_flagged": 4,
+     "recall": 0.4444,
+     "recall_95ci": [
+      0.189,
+      0.733
+     ],
+     "fixes_flagged": 0,
+     "correct_pairs": 9499,
+     "correct_pairs_flagged": 22,
+     "fpr": 0.00232,
+     "fpr_95ci": [
+      0.002,
+      0.004
+     ]
+    },
+    "call": {
+     "buggy_calls": 9,
+     "buggy_flagged": 4,
+     "buggy_located": 4,
+     "fixed_calls": 9,
+     "fixed_flagged": 0,
+     "correct_calls": 6713,
+     "correct_calls_flagged": 33,
+     "call_fpr": 0.00492,
+     "buggy_located_95ci": [
+      0.189,
+      0.733
+     ]
+    }
+   }
+  }
+ },
+ "cv_mean": {
+  "D (3.3 architecture)": {
+   "0.001": {
+    "pair_bugs_flagged": 55.33,
+    "pair_fpr": 0.00109,
+    "call_located": 55.33,
+    "call_fpr": 0.00259
+   },
+   "0.002": {
+    "pair_bugs_flagged": 63.67,
+    "pair_fpr": 0.00195,
+    "call_located": 63.67,
+    "call_fpr": 0.00426
+   }
+  },
+  "TF (types, type-aware swaps)": {
+   "0.001": {
+    "pair_bugs_flagged": 55.0,
+    "pair_fpr": 0.00101,
+    "call_located": 55.0,
+    "call_fpr": 0.00247
+   },
+   "0.002": {
+    "pair_bugs_flagged": 66.0,
+    "pair_fpr": 0.00182,
+    "call_located": 66.0,
+    "call_fpr": 0.004
+   }
+  }
+ }
+}

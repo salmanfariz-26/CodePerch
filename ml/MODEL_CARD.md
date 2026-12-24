@@ -113,6 +113,35 @@ At 0.1%, against D on the same bugs (seed 33): F catches 3 that D misses and mis
 - **Small real-bug set.** 120 real bugs from two datasets; intervals are wide. Java dominates the fixed test split (7 of 9).
 - **No JavaScript or TypeScript training bugs.** JS/TS use the same name features, but no real JS/TS swaps were available for evaluation.
 
+## 3.8.1 data quality (model unchanged)
+
+`ml/pipeline/audit_data.py` counts problems in the dataset; `ml/pipeline/eval_v381.py` re-measures after cleaning. Both read the git-ignored corpus and write counts only.
+
+**The 142 suspect calls.** Every one is in the same project and split as the real bug it matches, and 132 are in a file with the same path: the corpus holds that file at a revision from before the fix, so the "correct" call is the buggy line. 104 were already evaluation-only duplicates and never trained on; the other 38, and their 38 synthetic twins, are dropped.
+
+**Conflicting labels.** 330 identical candidates carry both labels. 250 are a synthetic swap that correct code writes in that order (both orders are normal for that callee); 251 such synthetic rows are dropped. 4 real bugs are, word for word, another entry's fix; those 4 pairs are dropped as ambiguous.
+
+**Leakage.** 13 repository names appear under several owners (forks or mirrors); 5 of them were split across training and evaluation. 1,032 corpus calls in validation and test projects of that kind, and their synthetic twins, are left out of evaluation, and cross-validation now groups folds by repository name without the owner. Identical rows also recur across splits (2,733 validation corpus rows match a training row); these are common calls such as `assertEquals(expected, actual)` and are kept, but whole-call results leave out the 157 calls that contain a pair identical to one trained on in that fold. 24 identical files occur in several projects; `build_dataset.py` already keeps one copy.
+
+**Protocol.** 5 folds grouped by repository name. For each test fold the next fold is the validation fold: models train on the other three, the threshold is set where the validation fold's correct calls reach the target false-alarm rate, and the test fold is scored once. Nothing about the test fold chooses a threshold. 3 seeds.
+
+**Pair level** (116 real bugs left after cleaning, 67,026 correct pairs, target 0.1%):
+
+| Model | Bugs caught (mean of 3 seeds) | Range | Measured false-alarm rate |
+| --- | --- | --- | --- |
+| 3.3 architecture (shipped) | 55.3 of 116 (48%) | 55 to 56 | 0.109% |
+| Declared types and type-aware swaps (3.8) | 55.0 of 116 (47%) | 53 to 57 | 0.101% |
+
+At a 0.2% target: 63.7 and 66.0 bugs, at 0.195% and 0.182%. The difference is inside the seed-to-seed spread, and each per-seed 95% interval is about 0.39 to 0.57.
+
+**Whole-call level** (41,646 correct calls, 116 buggy and 116 fixed calls): the call is flagged if its highest-scoring pair passes. At the 0.1% pair threshold, 55.3 buggy calls (shipped architecture) and 55.0 (types) are flagged and located on the right pair, 11.3 and 8.0 fixed calls are flagged, and 0.26% and 0.25% of correct calls are flagged (calls have several pairs, so the call rate is about 2.4 times the pair rate).
+
+**Fixed test split, read once.** It has only 9 real bugs left, so it can rank nothing: the shipped model catches 4 of 9 (95% interval 0.19 to 0.73) at 0.021% of 9,499 correct pairs; the shipped architecture retrained on cleaned data gives the same; the types model with a validation-chosen threshold also catches 4 but at 0.20%, double its target, which shows its threshold transfers less well.
+
+**Decision.** No candidate is reliably better at a comparable false-alarm rate, so `docs/model.js` stays the 3.3 model. The 46 to 47 of 120 reported for 3.8 used pooled held-out thresholds on uncleaned data; the 55 of 116 here is the better estimate, and most of the change comes from removing mislabelled calls that had been counted as false alarms.
+
+**More real data.** No JavaScript or TypeScript swapped-argument bugs are in the evaluation yet. Candidates reviewed but not downloaded (each needs a license check of the upstream projects, and the downloads need approval): BugsJS (453 reproducible bugs in 10 Node.js projects, few argument swaps), TSBugs (633 TypeScript bug reports from 16 repositories, 2026), the DeepBugs JavaScript corpus (150,000 files, swaps are synthetic, so usable as correct code only), and PreciseBugs (multi-language, JS/TS share unknown).
+
 ## Why not ONNX, WebAssembly or quantisation
 
 The model is 3.6 KB and one forward pass is a few hundred multiply-adds. ONNX Runtime Web alone ships several megabytes of WebAssembly, which would cost far more load time than it could save; quantising 3.6 KB saves nothing measurable. Plain JavaScript runs the same file in all three hosts with no build step.

@@ -1,0 +1,60 @@
+{
+ "suspects": {
+  "total": 142,
+  "trainable": 38,
+  "same_project_as_bug": 142,
+  "same_split_as_bug": 142,
+  "same_file_path_as_bug": 132,
+  "split_train": 109,
+  "evaluation_only_duplicates": 104,
+  "split_val": 31,
+  "split_test": 2,
+  "distinct_bugs_involved": 38,
+  "projects": 23
+ },
+ "conflicts": {
+  "keys_with_both_labels": 330,
+  "by_origins": {
+   "corpus+synthetic": 250,
+   "corpus+realbug": 31,
+   "realfix+synthetic": 31,
+   "corpus+realbug+synthetic": 7,
+   "corpus+realfix+synthetic": 7,
+   "realbug+realfix": 4
+  }
+ },
+ "leakage": {
+  "identical_rows_across_splits": {
+   "corpus in val identical to a row in train": 2733,
+   "synthetic in val identical to a row in train": 2733,
+   "corpus in train identical to a row in test": 184,
+   "synthetic in train identical to a row in test": 184,
+   "corpus in test identical to a row in train": 70,
+   "synthetic in test identical to a row in train": 70,
+   "realbug in val identical to a row in train": 29,
+   "realfix in val identical to a row in train": 29,
+   "corpus in train identical to a row in val": 24,
+   "synthetic in train identical to a row in val": 24,
+   "corpus in val identical to a row in test": 2,
+   "synthetic in val identical to a row in test": 2
+  },
+  "trainable_rows_identical_across_splits": 6084,
+  "repo_names_under_several_owners": 13,
+  "of_which_in_different_splits": 5,
+  "projects_in_those": 10,
+  "rows_in_fork_projects": {
+   "train corpus": 1948,
+   "train synthetic": 1948,
+   "train realbug": 9,
+   "train realfix": 9,
+   "test corpus": 443,
+   "test synthetic": 443,
+   "val corpus": 589,
+   "val synthetic": 589
+  }
+ },
+ "files": {
+  "corpus_files": 4851,
+  "contents_shared_by_several_projects": 24
+ }
+}
