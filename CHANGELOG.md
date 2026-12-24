@@ -1,5 +1,9 @@
 # Changelog
 
+## Continuous integration
+
+- GitHub Actions runs the engine checks, the swapped-argument regression set (`ml/evaluate.mjs --check`, new), the Python tests with model parity, the browser test in Chromium, and the Swift build and checks on macOS, on every pull request and push to main.
+
 ## 3.8 (model investigation; the shipped model is unchanged)
 
 - Tried to raise the swapped-argument model's recall on 120 real swaps at the same false-alarm rate: learned token affinities with argument-shape tokens, declared-type features, and training without swaps that wouldn't compile. None beat the 3.3 model in grouped cross-validation at matched false-alarm rates (3 seeds), so it stays. Details and numbers are in ml/MODEL_CARD.md, "3.8 investigation".

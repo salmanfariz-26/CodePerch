@@ -70,7 +70,10 @@ Offline Python scripts build the dataset, train and compare models, and export `
 | Command | Covers |
 | --- | --- |
 | `node tests-web/checks.mjs` | Engine, model parity, cross-file links (positive and negative cases, incremental re-link), syntax (including TypeScript, TSX and JSX), semantics on the syntax tree and across files, every rule family with positive and negative cases, ranking, incremental cache, hostile input, folder scope |
-| `ml/.venv/bin/python -m pytest -q ml/tests` | Python features and parity with JavaScript |
+| `node ml/evaluate.mjs --check` | The 30 hand-written swapped-argument pairs: fails on any false alarm or fewer than 19 caught |
+| `ml/.venv/bin/python -m pytest -q ml/tests` | Python features and parity with JavaScript, Python call binding, the 3.8 type extraction |
 | `swift run PerchChecks` | Swift scanner, exclusions, shared engine in JavaScriptCore (including the parser and semantic checks), Ollama citation checks |
 | `swift run CodePerch --check-ui` | Panel: watching, pause, compact alert, dismissal, demo, navigation, filters |
-| `python3 tests-web/browser.py` | Optional, needs Python Playwright: the web app end to end |
+| `python3 tests-web/browser.py` | Needs Python Playwright: the web app end to end, including the worker and dismissals per workspace |
+
+GitHub Actions (`.github/workflows/ci.yml`) runs all of these on every pull request and on pushes to main: the Node checks and regression set, the Python tests (model parity first), the browser test in Chromium, and the Swift build, checks and interface checks on macOS. It needs no secrets and downloads no datasets; the evaluations that read third-party corpora (`ml/pipeline/eval_*.mjs`) stay local.
