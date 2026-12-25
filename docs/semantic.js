@@ -1231,17 +1231,49 @@ globalThis.PerchSemantic = (() => {
         }
       }
       return false }
-    const reverseLoop = n => {
-      let name = null, start = null
-      if (n.init.type === 'VariableDeclaration' && n.init.declarations.length === 1 && n.init.declarations[0].id.type === 'Identifier') { name = n.init.declarations[0].id.name; start = n.init.declarations[0].init }
-      else if (n.init.type === 'AssignmentExpression' && n.init.operator === '=' && n.init.left.type === 'Identifier') { name = n.init.left.name; start = n.init.right }
-      if (!name || !start || !lengthOf(start) || !lowers(n.update, name)) return
-      const arr = unwrap(start).object
-      if (!admitsLength(n.test, name, arr)) return
+    // The first read of arr[name] in the loop body that nothing on the way to it rules out at
+    // name === arr.length (see guarded): a check before it that skips, breaks or returns, an
+    // enclosing condition, or a change to the index. A check after the read protects nothing.
+    const unguardedRead = (n, name, arr) => {
       let hit = null
       ;(function w(x) { if (hit || !x || typeof x.type !== 'string' || /Function/.test(x.type)) return
         if (x.type === 'MemberExpression' && x.computed && src(x.object) === src(arr) && isName(x.property, name) && !isWrite(x) && !guarded(x, n.body, name, arr)) hit = x
         for (const [, c] of children(x)) w(c) })(n.body)
+      return hit
+    }
+    const loopVar = n => {
+      if (n.init.type === 'VariableDeclaration' && n.init.declarations.length === 1 && n.init.declarations[0].id.type === 'Identifier') return [n.init.declarations[0].id.name, n.init.declarations[0].init]
+      if (n.init.type === 'AssignmentExpression' && n.init.operator === '=' && n.init.left.type === 'Identifier') return [n.init.left.name, n.init.right]
+      return [null, null]
+    }
+    const raises = (u, name) => { u = unwrap(u)
+      if (u.type === 'UpdateExpression') return u.operator === '++' && isName(u.argument, name)
+      if (u.type === 'AssignmentExpression' && isName(u.left, name)) {
+        if (u.operator === '+=') return (numOf(u.right) || 0) > 0
+        if (u.operator === '=' && unwrap(u.right).type === 'BinaryExpression') { const r = unwrap(u.right); return r.operator === '+' && ((isName(r.left, name) && (numOf(r.right) || 0) > 0) || (isName(r.right, name) && (numOf(r.left) || 0) > 0)) }
+      }
+      if (u.type === 'SequenceExpression') return u.expressions.some(e => raises(e, name))
+      return false }
+    // for (let i = 0; i <= a.length; i++) whose body reads a[i] on the last pass, when i === a.length.
+    const forwardLoop = n => {
+      const [name, start] = loopVar(n)
+      if (!name || !start || numOf(start) === null || numOf(start) < 0 || !raises(n.update, name)) return
+      const t = unwrap(n.test), c = cmp(t, name)
+      if (!c || c[0] !== '<=' || !lengthOf(c[1])) return
+      const arr = unwrap(c[1]).object
+      const hit = unguardedRead(n, name, arr)
+      if (!hit) return
+      const left = isName(t.left, name)
+      report(n, 'Logic', 'high', 'likely', 'Loop runs one step too far', 'The loop runs while ' + name + ' <= ' + src(c[1]) + ', so its last pass reads ' + src(hit) + ', one past the end.',
+        'The final pass reads undefined, which can crash or add a bad value.', 'Use < instead of <=.',
+        lineEdit(t, t, left ? src(t.left) + ' < ' + src(t.right) : src(t.left) + ' > ' + src(t.right)), 'Loop runs one step too far')
+    }
+    const reverseLoop = n => {
+      const [name, start] = loopVar(n)
+      if (!name || !start || !lengthOf(start) || !lowers(n.update, name)) return
+      const arr = unwrap(start).object
+      if (!admitsLength(n.test, name, arr)) return
+      const hit = unguardedRead(n, name, arr)
       if (!hit) return
       // A complete fix visits every item once, a.length - 1 down to 0: start one lower, and when the
       // condition stops before 0 (i > 0, i >= 1, i !== 0, bare i), run while i >= 0 instead.
@@ -1262,7 +1294,20 @@ globalThis.PerchSemantic = (() => {
           'Code after this works with undefined instead of the last item.', 'Use .length - 1, or .at(-1).', lineEdit(n, n, src(n.object) + '[' + src(n.object) + '.length - 1]'), 'index-past-end')
       // A loop counting down from a.length whose first pass reads a[i] (a[a.length]) with nothing in between
       // that rules that out: for (let i = a.length; i >= 0; i--) or i > 0, any update that lowers i.
-      if (n.type === 'ForStatement' && n.init && n.test && n.update) reverseLoop(n)
+      if (n.type === 'ForStatement' && n.init && n.test && n.update) { reverseLoop(n); forwardLoop(n) }
+      // x === NaN is always false: NaN equals nothing. The suggestion wraps the whole other operand,
+      // as the tree delimits it (x + y === NaN becomes Number.isNaN(x + y)).
+      if (n.type === 'BinaryExpression' && /^[!=]==?$/.test(n.operator)) {
+        const isNaNName = x => { x = unwrap(x); return x.type === 'Identifier' && x.name === 'NaN' && isGlobal(x) }
+        const l = isNaNName(n.left), r = isNaNName(n.right)
+        if (l || r) {
+          const other = l ? n.right : n.left, neg = n.operator[0] === '!'
+          report(n, 'Logic', 'high', 'confirmed', 'Comparison with NaN', 'NaN is not equal to anything, including itself.',
+            neg ? 'This comparison is always true.' : 'This comparison is always false.', 'Use Number.isNaN(value).',
+            l && r ? '' : lineEdit(n, n, (neg ? '!' : '') + 'Number.isNaN(' + src(other) + ')'), 'Comparison with NaN')
+        }
+        return
+      }
       if (n.type !== 'CallExpression' && n.type !== 'VariableDeclarator' && n.type !== 'AssignmentExpression') return
       // Math.max(x) / Math.min(x): a single value is returned unchanged.
       if (n.type === 'CallExpression') for (const which of ['max', 'min']) {
@@ -1304,7 +1349,7 @@ globalThis.PerchSemantic = (() => {
       }
     }
     // Called for every node by analyzeJs's own walk, so no extra pass over the tree.
-    return n => { const t = n.type; if (t === 'MemberExpression' || t === 'ForStatement' || t === 'CallExpression' || t === 'VariableDeclarator' || t === 'AssignmentExpression') check(n) }
+    return n => { const t = n.type; if (t === 'MemberExpression' || t === 'ForStatement' || t === 'BinaryExpression' || t === 'CallExpression' || t === 'VariableDeclarator' || t === 'AssignmentExpression') check(n) }
   }
 
   function enclosingClass(n, parents) {

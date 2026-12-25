@@ -313,9 +313,12 @@ globalThis.PerchStructure = (() => {
       const swapJoin = (m, re, repl) => { const [s, e] = m.indices[0], c = re.exec(l.slice(s, e)); return c ? {line: r.slice(0, s + c.index) + repl + r.slice(s + c.index + c[0].length)} : '' }
 
       // Condition always true: x == 'a' or 'b'
-      const orConst = lang === 'py' ? /==\s*[^\s=]+\s+or\s+(?:Q\s*|-?\d+(?:\.\d+)?\b)(?=\s*(?:or\b|and\b|:|\)|$))/
-        : /[!=]==?\s*[^\s|&=]+\s*\|\|\s*(?:Q\s*|-?\d+(?:\.\d+)?\b)(?=\s*(?:\|\||&&|\)|$))/
-      if ((t.includes(' or ') || t.includes('||')) && /\b(?:if|elif|while)\b|\breturn\b|\?/.test(t) && orConst.test(t)) {
+      // A Q in the masked line is a string only where the original line has a quote at that column;
+      // otherwise it is a real name such as Q or Qty.
+      const isLiteral = (m, k) => !!m.indices[k] && (l[m.indices[k][0]] !== 'Q' || /["']/.test(r[m.indices[k][0]] || ''))
+      const orConst = lang === 'py' ? /==\s*[^\s=]+\s+or\s+(Q\s*|-?\d+(?:\.\d+)?\b)(?=\s*(?:or\b|and\b|:|\)|$))/dg
+        : /[!=]==?\s*[^\s|&=]+\s*\|\|\s*(Q\s*|-?\d+(?:\.\d+)?\b)(?=\s*(?:\|\||&&|\)|$))/dg
+      if ((t.includes(' or ') || t.includes('||')) && /\b(?:if|elif|while)\b|\breturn\b|\?/.test(t) && [...l.matchAll(orConst)].some(m => isLiteral(m, 1))) {
         const v = /([\w$.]+)\s*===?\s*/.exec(t)
         add(i, 'Logic', 'high', 'likely', 'Condition is always true', 'The part after ' + (lang === 'py' ? 'or' : '||') + ' is a plain value, not a comparison, so it is always truthy.',
           'The branch runs for every input, not only for the values you listed.',
@@ -326,14 +329,14 @@ globalThis.PerchStructure = (() => {
       {
         const ne = lang === 'py' ? /(?<![\w.])([\w.]+)\s*!=\s*(Q *|[^\sQ][^\s]*)\s+or\s+\1\s*!=\s*(Q *|[^\sQ:][^\s:]*)/d : /(?<![\w$.])([\w$.]+)\s*!==?\s*(Q *|[^\s|&)Q][^\s|&)]*)\s*\|\|\s*\1\s*!==?\s*(Q *|[^\s|&)Q][^\s|&)]*)/d
         const m = (t.includes('!=') && (t.includes(' or ') || t.includes('||'))) ? ne.exec(l) : null
-        if (m && text(m, 2) !== text(m, 3))
+        if (m && text(m, 2) !== text(m, 3) && (!/^Q/.test(text(m, 2)) || isLiteral(m, 2)) && (!/^Q/.test(text(m, 3)) || isLiteral(m, 3)))
           add(i, 'Logic', 'high', 'likely', 'Condition is always true', m[1] + ' cannot equal both values at once, so one of the two "not equal" checks is always true.',
             'The branch runs for every value, including the two you meant to exclude.', 'Use ' + (lang === 'py' ? 'and' : '&&') + ' to require both, or a membership test.',
             swapJoin(m, lang === 'py' ? /\s+or\s+/ : /\s*\|\|\s*/, lang === 'py' ? ' and ' : ' && '), 'always-true-not-equal')
         const eq = lang === 'py' ? /(?<![\w.])([\w.]+)\s*==\s*(Q\s*|-?\d+(?:\.\d+)?)\s+and\s+\1\s*==\s*(Q\s*|-?\d+(?:\.\d+)?)(?![\w.])/d
           : /(?<![\w$.])([\w$.]+)\s*===?\s*(Q\s*|-?\d+(?:\.\d+)?)\s*&&\s*\1\s*===?\s*(Q\s*|-?\d+(?:\.\d+)?)(?![\w$.])/d
         const e = (t.includes('==') && (t.includes(' and ') || t.includes('&&'))) ? eq.exec(l) : null
-        if (e && text(e, 2) !== text(e, 3))
+        if (e && text(e, 2) !== text(e, 3) && isLiteral(e, 2) && isLiteral(e, 3))
           add(i, 'Logic', 'high', 'likely', 'Condition is always false', e[1] + ' cannot equal two different values at once.',
             'This branch can never run.', 'Use ' + (lang === 'py' ? 'or' : '||') + ' if either value should match.',
             swapJoin(e, lang === 'py' ? /\s+and\s+/ : /\s*&&\s*/, lang === 'py' ? ' or ' : ' || '), 'always-false-and')

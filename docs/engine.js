@@ -334,7 +334,10 @@ globalThis.PerchEngine = (() => {
       return typeof out === 'string' ? {line: r.slice(0, s) + out + r.slice(e)} : ''
     }
     let builtin = null  // set around add() by rules that depend on a JavaScript built-in name
+    let fallback = false  // set around add() by line rules that the syntax-tree checks replace when a tree is available
+    const fallbacks = []  // findings of fallback rules, kept aside so they don't use up the limits below
     function add(i, kind, severity, certainty, title, reason, why, action, suggestion = '', rule = title) {
+      if (fallback) { fallbacks.push({path, line: i + 1, kind, severity, certainty, title, reason, why, action, suggestion, rule, ...(builtin ? {builtin} : {})}); return }
       if (notes.length >= 40) return
       const per = (counts.get(rule) || 0) + 1
       counts.set(rule, per)
@@ -443,15 +446,19 @@ globalThis.PerchEngine = (() => {
           add(i, 'Logic', 'medium', 'likely', 'Value compared with itself', m[1] + ' ' + m[2] + ' ' + m[3] + ' compares a value with itself.',
             'The result is always the same (except for NaN), so the check does nothing useful.', 'Compare against the value you meant, for example a different variable or field.')
       }
-      if (js && /[!=]==?\s*NaN\b|\bNaN\s*[!=]==?/.test(l) && (builtin = 'NaN'))
+      // Without a syntax tree only: the tree check (semantic.js) knows the operand's extent, so it can
+      // suggest Number.isNaN(x + y). A regex can't, so this fallback suggests nothing.
+      if (js && /[!=]==?\s*NaN\b|\bNaN\s*[!=]==?/.test(l) && (builtin = 'NaN') && (fallback = true))
         add(i, 'Logic', 'high', 'confirmed', 'Comparison with NaN', 'NaN is not equal to anything, including itself.',
-          'This comparison is always false (or always true with !==).', 'Use Number.isNaN(value).',
-          fix(i, /(?<![\w$.])([\w$.]+)\s*([!=])==?\s*NaN\b|\bNaN\s*([!=])==?\s*([\w$.]+)(?![\w$.(\[])/, (s, a, op1, op2, b) => ((op1 || op2) === '!' ? '!' : '') + 'Number.isNaN(' + (a || b) + ')'))
-      builtin = null
-      if (py && /\bis\s+(?:not\s+)?(?:-?\d|Q)/.test(l))
+          'This comparison is always false (or always true with !==).', 'Use Number.isNaN(value).')
+      builtin = null; fallback = false
+      // The masked line shows every string as Q; a real name such as Q or Qty is told apart by the
+      // original line, which has a quote at a placeholder's column.
+      const literalIs = py && [...lines[i].matchAll(/\bis(\s+not)?\s+(-?\d|Q)/dg)].find(m => m[2] !== 'Q' || /["']/.test(raw[i][m.indices[2][0]] || ''))
+      if (literalIs)
         add(i, 'Logic', 'high', 'likely', 'Identity used for a value', 'is checks whether two names point to the same object, not whether values are equal.',
           'Small numbers and short strings may pass by accident, then fail for other values.', 'Use == or != for values. Keep is for None, True and False.',
-          fix(i, /\bis(\s+not)?(?=\s+(?:-?\d|Q))/, (s, not) => not ? '!=' : '=='))
+          {line: raw[i].slice(0, literalIs.index) + (literalIs[1] ? '!=' : '==') + raw[i].slice(literalIs.indices[1] ? literalIs.indices[1][1] : literalIs.index + 2)})
       if (py && /[!=]=\s*None\b/.test(l))
         add(i, 'Cleanup', 'low', 'likely', 'Compare None with is', '== None can be overridden by a class and is slower to read.',
           'Objects with a custom __eq__ can make == None return the wrong answer.', 'Use is None or is not None.',
@@ -461,10 +468,20 @@ globalThis.PerchEngine = (() => {
       // (path parsers use i === length as an end marker).
       const endMarker = pastEnd && (() => { const idx = pastEnd[1], arr = pastEnd[2].replace(/[.$]/g, '\\$&')
         const guard = new RegExp('\\b' + idx + '\\s*(?:<|!==?|===?|>=)\\s*' + arr + '\\.length\\b|\\b' + arr + '\\.length\\s*(?:>|!==?|===?|<=)\\s*' + idx + '\\b')
-        return [l.slice(pastEnd.index + pastEnd[0].length), ...lines.slice(i + 1, i + 9)].some(x => guard.test(x)) })()
-      if (pastEnd && !endMarker)
+        // Only a comparison before the first read of arr[idx] counts; one after it protects nothing.
+        const read = new RegExp('(?<![\\w$.])' + arr + '\\s*\\[\\s*' + idx + '\\s*\\]')
+        for (const x of [l.slice(pastEnd.index + pastEnd[0].length), ...lines.slice(i + 1, i + 9)]) {
+          const at = x.search(read), before = at < 0 ? x : x.slice(0, at)
+          if (guard.test(before)) return true
+          if (at >= 0) return false
+        }
+        return false })()
+      // Without a syntax tree only (the tree check follows the loop body's control flow); here a
+      // comparison of the index with the length in the next lines is taken as an end marker.
+      if (pastEnd && !endMarker && (fallback = true))
         add(i, 'Logic', 'high', 'likely', 'Loop runs one step too far', 'The loop runs while the index is <= length, so the last pass reads past the end.',
           'The final iteration reads undefined, which can crash or add a bad value.', 'Use < instead of <=.', fix(i, /<=(\s*[\w$.]+\.length\b)/, (s, len) => '<' + len))
+      fallback = false
       if (py && /\brange\(\s*len\(\s*(\w+)\s*\)\s*\+\s*1\s*\)/.test(l) && !ownAt('range', i) && !ownAt('len', i))
         add(i, 'Logic', 'high', 'possible', 'Range may run past the end', 'range(len(x) + 1) yields one index more than x has.',
           'Indexing x with the last value raises IndexError.', 'Use range(len(x)) unless you really need the extra value.')
@@ -573,7 +590,10 @@ globalThis.PerchEngine = (() => {
       if ((js && /(?:^|[^\w$.])eval\s*\(|\bnew\s+Function\s*\(/.test(l)) || (py && /(?:^|[^\w.])(?:eval|exec)\s*\(/.test(l)))
         add(i, 'Security', 'high', 'likely', 'Code built from text is executed', 'eval/exec runs a string as code.',
           'If any part of that string comes from a user, file or network, they can run their own code.', py ? 'Use ast.literal_eval for literals, or a dict of allowed operations.' : 'Use JSON.parse for data, or a lookup table of allowed functions.')
-      if (js && /\.(?:innerHTML|outerHTML)\s*\+?=/.test(l) && (/\.(?:inner|outer)HTML\s*\+?=.*\$\{/.test(r) || !/\.(?:inner|outer)HTML\s*\+?=\s*(?:Q\s*)?;?$/.test(l)))
+      // a fixed string literal (a quote in the original where the masked line shows Q) is safe; a name such as Q is not
+      const htmlTail = js && /\.(?:inner|outer)HTML\s*\+?=\s*(Q\s*)?;?$/d.exec(lines[i])
+      const htmlConstant = htmlTail && (!htmlTail.indices[1] || /["']/.test(raw[i][htmlTail.indices[1][0]] || ''))
+      if (js && /\.(?:innerHTML|outerHTML)\s*\+?=/.test(l) && (/\.(?:inner|outer)HTML\s*\+?=.*\$\{/.test(r) || !htmlConstant))
         add(i, 'Security', 'high', 'likely', 'HTML built from a variable', 'innerHTML parses the assigned value as HTML.',
           'Text from users or the network can inject scripts (cross-site scripting).', 'Use textContent for text, or build elements with createElement.')
       if (/^(jsx|tsx)$/.test(ext) && /dangerouslySetInnerHTML/.test(l))
@@ -680,6 +700,13 @@ globalThis.PerchEngine = (() => {
     // line (function f(parseInt) {...}), using scope resolution on the syntax tree. Without a tree,
     // fall back to any declaration of the name in the file.
     const scoped = notes.facts && notes.facts.builtins
+    // No syntax tree ran: the line-based fallbacks stand in for the tree checks.
+    if (!scoped) for (const n of fallbacks) {
+      if (notes.length >= 40) break
+      const per = (counts.get(n.rule) || 0) + 1
+      counts.set(n.rule, per)
+      if (per <= 5) notes.push(n)
+    }
     for (let k = notes.length - 1; k >= 0; k--) {
       const n = notes[k]
       if (!n.builtin) continue

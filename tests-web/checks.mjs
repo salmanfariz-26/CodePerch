@@ -99,7 +99,8 @@ check('rules', () => {
   has('a.js', 'if (a = b) {}', 'Assignment inside a condition')
   not('a.js', 'if (a === b) {}\nif (a <= b) {}', 'Assignment inside a condition')
   has('a.js', 'const n = xs.map(parseInt)', 'parseInt receives the index as radix')
-  has('a.js', 'for (let i = 0; i <= arr.length; i++) {}', 'Loop runs one step too far')
+  has('a.js', 'for (let i = 0; i <= arr.length; i++) { total += arr[i] }', 'Loop runs one step too far')
+  not('a.js', 'for (let i = 0; i <= arr.length; i++) { marks.push(i) }', 'Loop runs one step too far')  // never reads arr[i]
   has('a.js', 'function f() {\n  return\n    a + b\n}', 'Return value lost to a line break')
   has('a.js', 'el.innerHTML = `<b>${name}</b>`', 'HTML built from a variable')
   not('a.js', 'el.innerHTML = ""', 'HTML built from a variable')
@@ -714,6 +715,67 @@ check('suggested corrections and scoped built-ins (3.8.1 release)', () => {
   assert.deepEqual(at('a.js', 'export const g = (xs) => xs.find(x => x.id) > 0\n', 'First position is missed'), [])
   assert.deepEqual(at('a.js', 'export const g = (xs) => xs.findIndex(x => x.id) > 0\n', 'First position is missed'), [1])
   assert.deepEqual(at('a.py', 'def f(s):\n    return s.find("a") > 0\n', 'First position is missed'), [2])
+})
+check('final correction pass: NaN operands, forward loops, Q names (3.8.1)', () => {
+  const notes = (path, text, title) => review([{path, text}]).notes.filter(n => n.title === title)
+  // NaN: the suggestion wraps the whole operand the syntax tree delimits. Each fixture is this test's
+  // own code, run before and after the suggested line replaces the reported one.
+  const fn = (params, expr) => 'export function f(' + params + ') {\n  return ' + expr + '\n}\n'
+  const call = (text, args) => new Function(text.replace('export ', '') + '\nreturn f')()(...args)
+  // [params, expression, expected suggestion, [args, expected result of the corrected line]...]
+  const nanCases = [
+    ['x, y', 'x + y === NaN', '  return Number.isNaN(x + y)', [[[1, 2], false], [[1, NaN], true], [[Infinity, -Infinity], true]]],
+    ['x, y', 'NaN == x * y - 1', '  return Number.isNaN(x * y - 1)', [[[2, 3], false], [[NaN, 1], true]]],
+    ['x', 'x !== NaN', '  return !Number.isNaN(x)', [[[1], true], [[NaN], false]]],
+    ['x', 'NaN != -x', '  return !Number.isNaN(-x)', [[[4], true], [[NaN], false]]],
+    ['o', 'Math.sqrt(o.v) === NaN', '  return Number.isNaN(Math.sqrt(o.v))', [[[{v: 4}], false], [[{v: -1}], true]]],
+    ['x, y', '(x / y) === NaN && y > 0', '  return Number.isNaN(x / y) && y > 0', [[[1, 2], false], [[0, 0], false], [[NaN, 1], true]]],
+    ['a', 'a.map(v => v * 2)[0] === NaN', '  return Number.isNaN(a.map(v => v * 2)[0])', [[[[1]], false], [[[NaN]], true]]],
+  ]
+  for (const [params, expr, want, runs] of nanCases) {
+    const text = fn(params, expr), found = notes('a.js', text, 'Comparison with NaN')
+    assert.deepEqual(found.map(n => [n.line, n.suggestion]), [[2, want]], expr)
+    const fixed = text.split('\n'); fixed[1] = found[0].suggestion
+    for (const [args, expected] of runs) assert.equal(call(fixed.join('\n'), args), expected, expr + ' on ' + JSON.stringify(args))
+    // the original gives the same answer for every input
+    assert.equal(new Set(runs.map(([args]) => call(text, args))).size, 1, 'the original is constant: ' + expr)
+    assert.equal(notes('a.js', fixed.join('\n'), 'Comparison with NaN').length, 0, 'fixed code is clean: ' + expr)
+  }
+  assert.deepEqual(notes('a.ts', 'export const f = (x: unknown) => (x as number) === NaN\n', 'Comparison with NaN').map(n => n.suggestion), ['export const f = (x: unknown) => Number.isNaN(x as number)'])
+  assert.deepEqual(notes('a.js', 'export const f = () => NaN === NaN\n', 'Comparison with NaN').map(n => n.suggestion), [''])
+  assert.equal(notes('a.js', 'export function f(NaN, x) { return x === NaN }\n', 'Comparison with NaN').length, 0, 'a parameter named NaN')
+  // Forward loops: the read must happen on the last pass; a check after the read protects nothing.
+  const loop = body => 'export function total(a) {\n  let sum = 0\n  for (let i = 0; i <= a.length; ++i) {\n' + body + '\n  }\n  return sum\n}\n'
+  const run = (text, a) => new Function(text.replace('export ', '') + '\nreturn total')()(a)
+  const after = loop('    sum += a[i];\n    if (i === a.length) break;')
+  const found = notes('a.js', after, 'Loop runs one step too far')
+  assert.deepEqual(found.map(n => [n.line, n.suggestion]), [[3, '  for (let i = 0; i < a.length; ++i) {']])
+  const fixedLoop = after.split('\n'); fixedLoop[2] = found[0].suggestion
+  for (const a of [[], [10], [10, 20, 30]]) assert.equal(run(fixedLoop.join('\n'), a), a.reduce((x, y) => x + y, 0), JSON.stringify(a))
+  assert.ok(Number.isNaN(run(after, [10, 20, 30])), 'the original adds a[a.length]')
+  for (const body of ['    if (i === a.length) break;\n    sum += a[i];', '    if (i < a.length) sum += a[i];', '    if (i >= a.length) continue;\n    sum += a[i];', '    sum += i < a.length ? a[i] : 0;', '    marks.push(i);'])
+    assert.equal(notes('a.js', loop(body), 'Loop runs one step too far').length, 0, body)
+  for (const body of ['    if (i > a.length) break;\n    sum += a[i];', '    sum += a[i];\n    if (i === a.length) return sum;'])
+    assert.equal(notes('a.js', loop(body), 'Loop runs one step too far').length, 1, body)
+  assert.deepEqual(notes('a.js', 'export function f(a) {\n  let s = 0\n  for (let i = 0; a.length >= i; i += 1) s += a[i]\n  return s\n}\n', 'Loop runs one step too far').map(n => n.suggestion), ['  for (let i = 0; a.length > i; i += 1) s += a[i]'])
+  // Without a syntax tree, the line fallbacks run: NaN without a suggestion, loops with an order-aware guard check.
+  const parser = globalThis.babelParser
+  try {
+    globalThis.babelParser = undefined
+    assert.deepEqual(notes('a.js', fn('x, y', 'x + y === NaN /* no tree */'), 'Comparison with NaN').map(n => n.suggestion), [''])
+    assert.equal(notes('a.js', loop('    sum += a[i]; // no tree\n    if (i === a.length) break;'), 'Loop runs one step too far').length, 1)
+    assert.equal(notes('a.js', loop('    if (i === a.length) break; // no tree\n    sum += a[i];'), 'Loop runs one step too far').length, 0)
+  } finally { globalThis.babelParser = parser }
+  // Python: a name such as Q or Qty is not a string, even though strings are masked as Q.
+  assert.equal(notes('a.py', 'Q = object()\n\ndef is_marker(value):\n    return value is Q\n', 'Identity used for a value').length, 0)
+  assert.deepEqual(notes('a.py', 'def f(value):\n    return value is "hello"\n', 'Identity used for a value').map(n => n.suggestion), ['    return value == "hello"'])
+  assert.deepEqual(notes('a.py', 'def f(value):\n    return value is Qty or value is not "hi"\n', 'Identity used for a value').map(n => n.suggestion), ['    return value is Qty or value != "hi"'])
+  assert.equal(notes('a.py', 'def f(x, Q):\n    if x == 1 or Q:\n        return 1\n', 'Condition is always true').length, 0)
+  assert.equal(notes('a.py', 'def f(x):\n    if x == 1 or "b":\n        return 1\n', 'Condition is always true').length, 1)
+  assert.equal(notes('a.py', 'def f(x, Q):\n    if x == Q and x == "b":\n        return 1\n', 'Condition is always false').length, 0)
+  assert.equal(notes('a.py', 'def f(x):\n    if x == "a" and x == "b":\n        return 1\n', 'Condition is always false').length, 1)
+  assert.equal(notes('a.js', 'export function f(el, Q) {\n  el.innerHTML = Q;\n}\n', 'HTML built from a variable').length, 1)
+  assert.equal(notes('a.js', 'export function f(el) {\n  el.innerHTML = "<b>fixed</b>";\n}\n', 'HTML built from a variable').length, 0)
 })
 check('robust on hostile input', () => {
   const long = 'x = ' + ' '.repeat(15000) + '\n' + 'y'.repeat(1700) + '(\n'

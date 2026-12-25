@@ -463,7 +463,9 @@ globalThis.PerchProject = (() => {
     for (const m of t.C.matchAll(/(?:const|let|var)[ \t]+(?:\{([^}]*)\}|([A-Za-z_$][\w$]*))[ \t]*=[ \t]*require[ \t]*\([ \t]*(Q *)\)([ \t]*\.[ \t]*([A-Za-z_$][\w$]*))?/g)) {
       if (m[4] && (m[1] !== undefined || /^\s*\(/.test(t.C.slice(m.index + m[0].length)))) continue  // require(x).f(...) or {a} = require(x).b
       cjs = true
-      const at = m.index + m[0].indexOf('Q', m[0].indexOf('require')), s = spec(at, at + m[3].length), line = t.lineAt(m.index)
+      const at = m.index + m[0].indexOf('Q', m[0].indexOf('require'))
+      if (!/["']/.test(t.R[at] || '')) continue  // require(Q) with a variable named Q, not a string
+      const s = spec(at, at + m[3].length), line = t.lineAt(m.index)
       const items = []
       if (m[1] !== undefined) for (const part of m[1].split(',')) {
         const p = part.trim().split(':')
