@@ -19,6 +19,25 @@ The app runs in modern browsers on desktop and mobile. Features are detected ind
 
 **Limits.** Folder scans consider up to 12,000 entries, 400 source files, 128 KB per file and 4 MB of source. Web imports skip some secret patterns, hidden paths, dependency directories and unusually long files or lines. Pasting bypasses file exclusions. A root `.perchignore` applies to folder selection when the browser exposes that file. Git ignore rules are not applied. Read the scope notice and choose folders carefully. If the JavaScript and TypeScript parser fails to load, the review still runs and says which checks were skipped.
 
+## How Snag grew
+
+Snag started on 23 December 2026 as a small Mac panel and grew one step at a time. Each version below has its own branch or commit, so you can open the code exactly as it was. The [changelog](CHANGELOG.md) has the full detail.
+
+| Version | What it added | Code |
+| --- | --- | --- |
+| 0.1 | A floating Mac panel with local checks and optional feedback from a local model through Ollama. | [first commit](https://github.com/salmanfariz-26/Snag/commit/4bd6dab) |
+| 0.2 | The browser edition, with the first argument-order classifier, folder watching and a floating window. The Mac app shares the classifier. | [commit](https://github.com/salmanfariz-26/Snag/commit/520b300) |
+| 3.3 | The model retrained on real Java and Python code and 120 real swapped-argument bug fixes. Five models compared; a small neural network (16 hidden units) chosen. | [branch](https://github.com/salmanfariz-26/Snag/tree/v3.3) · [PR #1](https://github.com/salmanfariz-26/Snag/pull/1) |
+| 3.4 | Logic and complexity checks: conditions that are always true or false, repeated branches, cases that fall through, function complexity. | [branch](https://github.com/salmanfariz-26/Snag/tree/complexity) · [PR #2](https://github.com/salmanfariz-26/Snag/pull/2) |
+| 3.5 | Checks across files: imported names that don't exist, calls into another file with the wrong arguments, circular imports. | [branch](https://github.com/salmanfariz-26/Snag/tree/cross-file) · [PR #3](https://github.com/salmanfariz-26/Snag/pull/3) |
+| 3.5.1 | Fixes for four reported bugs, including Python scope rules for calls. | [branch](https://github.com/salmanfariz-26/Snag/tree/v3.5.1) · [PR #5](https://github.com/salmanfariz-26/Snag/pull/5) |
+| 3.6 | Local feedback learning: mark a finding Helpful, Not correct or Intended, and that rule moves up or down for you. | [branch](https://github.com/salmanfariz-26/Snag/tree/v3.6) · [PR #6](https://github.com/salmanfariz-26/Snag/pull/6) |
+| 3.7 | Checks that read a real syntax tree, and TypeScript, TSX and JSX syntax checks. | [branch](https://github.com/salmanfariz-26/Snag/tree/v3.7) · [PR #7](https://github.com/salmanfariz-26/Snag/pull/7) |
+| 3.7.1 | One JavaScript parser for everything, tsconfig path aliases, boundary checks. | [branch](https://github.com/salmanfariz-26/Snag/tree/v3.7.1) · [PR #8](https://github.com/salmanfariz-26/Snag/pull/8) |
+| 3.8 | An attempt to improve the model. Nothing beat the 3.3 model at the same false-alarm rate, so it stayed. | [branch](https://github.com/salmanfariz-26/Snag/tree/v3.8) · [PR #9](https://github.com/salmanfariz-26/Snag/pull/9) |
+| 3.8.1 | Stabilization, continuous integration, and a test of every suggested fix on 4,263 real files. | [branch](https://github.com/salmanfariz-26/Snag/tree/rc-3.8) · [PR #11](https://github.com/salmanfariz-26/Snag/pull/11) · [release](https://github.com/salmanfariz-26/Snag/releases/tag/v3.8.1) |
+| 3.8.2 | Renamed from CodePerch to Snag, a new mark, three detection fixes. | [branch](https://github.com/salmanfariz-26/Snag/tree/rename-snag) · [PR #14](https://github.com/salmanfariz-26/Snag/pull/14) · [release](https://github.com/salmanfariz-26/Snag/releases/tag/v3.8.2) |
+
 ## How well does it work?
 
 [Model card](ml/MODEL_CARD.md) · [Datasets](ml/DATASETS.md) · [Benchmark report](ml/BENCHMARKS.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
