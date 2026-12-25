@@ -60,7 +60,7 @@ jobs:
 
   macos:
     name: macOS build and checks
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v5
       - run: swift --version
