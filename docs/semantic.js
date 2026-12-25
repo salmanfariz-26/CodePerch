@@ -1141,6 +1141,9 @@ globalThis.PerchSemantic = (() => {
     // with it before showing it). Ranges that span lines get no suggestion.
     const lineEdit = (from, to, repl) => {
       if (from.loc.start.line !== to.loc.end.line) return ''
+      // Leave commented ranges for manual review. Comments outside the edit stay in place.
+      if (text.slice(from.start, to.end).includes('/*') &&
+          tree.root.node.comments?.some(c => c.start >= from.start && c.end <= to.end)) return ''
       const a = text.lastIndexOf('\n', from.start - 1) + 1, b = text.indexOf('\n', to.end)
       return {line: (text.slice(a, from.start) + repl + text.slice(to.end, b < 0 ? text.length : b)).replace(/\r$/, '')}
     }
@@ -1275,16 +1278,15 @@ globalThis.PerchSemantic = (() => {
       if (!admitsLength(n.test, name, arr)) return
       const hit = unguardedRead(n, name, arr)
       if (!hit) return
-      // A complete fix visits every item once, a.length - 1 down to 0: start one lower, and when the
-      // condition stops before 0 (i > 0, i >= 1, i !== 0, bare i), run while i >= 0 instead.
-      // Changing only the start would skip a[0].
+      // A unit-step correction visits every item once. Even a test that admits 0
+      // can also admit negative indices (i >= -1 or i !== -2).
       const zero = admitsZero(n.test, name), simple = zero !== null && stepOne(n.update, name)
       const init = text.slice(n.init.start, start.start) + src(start) + ' - 1' + text.slice(start.end, n.init.end)
-      const header = init + '; ' + (zero ? src(n.test) : name + ' >= 0') + '; ' + src(n.update)
+      const header = init + '; ' + name + ' >= 0; ' + src(n.update)
       const items = src(arr) + '.length - 1 down to 0'
       report(n, 'Logic', 'high', 'likely', 'Loop starts one past the end', 'The loop starts at ' + src(start) + ' and reads ' + src(hit) + ' before lowering ' + name + ', so its first pass reads past the end.',
         zero ? 'The first item read is undefined.' : 'The first item read is undefined, and ' + src(arr) + '[0] is never read.',
-        zero ? 'Start at ' + src(start) + ' - 1 so the loop reads ' + items + '.' : 'Start at ' + src(start) + ' - 1 and continue while ' + name + ' >= 0, so the loop reads ' + items + '.',
+        'Start at ' + src(start) + ' - 1 and continue while ' + name + ' >= 0, so the loop reads ' + items + '.',
         simple ? lineEdit(n.init, n.update, header) : '', 'index-past-end')
     }
     const check = n => {
@@ -1302,9 +1304,14 @@ globalThis.PerchSemantic = (() => {
         const l = isNaNName(n.left), r = isNaNName(n.right)
         if (l || r) {
           const other = l ? n.right : n.left, neg = n.operator[0] === '!'
+          // Babel omits the outer parentheses of a comma expression from its source range.
+          // Keep it a single argument. Only the global Number is known to provide isNaN.
+          const arg = other.type === 'SequenceExpression' ? '(' + src(other) + ')' : src(other)
+          const localNumber = tree.lookup(tree.scopeOfNode.get(n), 'Number')
           report(n, 'Logic', 'high', 'confirmed', 'Comparison with NaN', 'NaN is not equal to anything, including itself.',
-            neg ? 'This comparison is always true.' : 'This comparison is always false.', 'Use Number.isNaN(value).',
-            l && r ? '' : lineEdit(n, n, (neg ? '!' : '') + 'Number.isNaN(' + src(other) + ')'), 'Comparison with NaN')
+            neg ? 'This comparison is always true.' : 'This comparison is always false.',
+            localNumber ? 'Rename the local Number binding before using Number.isNaN(value).' : 'Use Number.isNaN(value).',
+            (l && r) || localNumber ? '' : lineEdit(n, n, (neg ? '!' : '') + 'Number.isNaN(' + arg + ')'), 'Comparison with NaN')
         }
         return
       }
