@@ -1,6 +1,6 @@
 # Architecture
 
-CodePerch has one review engine, written in dependency-free JavaScript, and two shells around it: a static web app and a native macOS panel. All analysis runs on the device.
+Snag has one review engine, written in dependency-free JavaScript, and two shells around it: a static web app and a native macOS panel. All analysis runs on the device.
 
 ```
               docs/engine.js   parsers, rules, ranking, per-file cache
@@ -59,7 +59,7 @@ Every note carries `certainty`: **confirmed** (the language rejects it, or an ex
 - `PerchCore/Review.swift`: folder scanning, exclusions and limits. JS, TS, Python and Java files go to the shared engine; Swift, Kotlin, Go, Rust, C, C++, C# and Ruby use the Swift rules in the same file. No file is checked by both.
 - `PerchCore/ArgumentModel.swift` (`SharedEngine`): one `JSContext`, created on first use and kept, evaluating only the bundled scripts. User source is passed as data. A lock serialises calls.
 - `PerchCore/Intelligence.swift`: optional Ollama review on `127.0.0.1`, unchanged in 3.3.
-- `CodePerch/`: the floating panel, menu bar item and session state. Errors and security notes appear under the Bugs filter with their own colour and icon; the card shows certainty and why the note matters.
+- `Snag/`: the floating panel, menu bar item and session state. Errors and security notes appear under the Bugs filter with their own colour and icon; the card shows certainty and why the note matters.
 
 ## Training pipeline (`ml/`)
 
@@ -75,7 +75,7 @@ Offline Python scripts build the dataset, train and compare models, and export `
 | `ml/.venv/bin/python ml/pipeline/audit_data.py` | Local only (reads the git-ignored corpus): label conflicts, duplicates and leakage across splits, as counts in `ml/results/data_audit.json` |
 | `ml/.venv/bin/python ml/pipeline/eval_v381.py` | Local only: the model on cleaned data, thresholds from validation projects only, pair-level and whole-call results (`ml/results/metrics_v381.json`) |
 | `swift run PerchChecks` | Swift scanner, exclusions, shared engine in JavaScriptCore (including the parser and semantic checks), Ollama citation checks |
-| `swift run CodePerch --check-ui` | Panel: watching, pause, compact alert, dismissal, demo, navigation, filters |
+| `swift run Snag --check-ui` | Panel: watching, pause, compact alert, dismissal, demo, navigation, filters |
 | `python3 tests-web/browser.py` | Needs Python Playwright: the web app end to end, including the worker, dismissals per workspace, and a review with the syntax-tree parser blocked |
 
 GitHub Actions (`.github/workflows/ci.yml`) runs all of these on every pull request and on pushes to main: the Node checks and regression set, the Python tests (model parity first), the browser test in Chromium, and the Swift build, checks and interface checks on macOS. It needs no secrets and downloads no datasets; the evaluations that read third-party corpora (`ml/pipeline/eval_*.mjs`) stay local.

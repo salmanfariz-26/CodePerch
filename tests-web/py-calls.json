@@ -1,5 +1,5 @@
 {
- "about": "Python call cases. 'error' is the title CodePerch must report on 'line' (1-based), or null for none. ml/tests/test_py_calls.py runs every case in CPython and checks that a TypeError happens exactly when 'error' is set (cases with 'runs': false are only compiled).",
+ "about": "Python call cases. 'error' is the title Snag must report on 'line' (1-based), or null for none. ml/tests/test_py_calls.py runs every case in CPython and checks that a TypeError happens exactly when 'error' is set (cases with 'runs': false are only compiled).",
  "cases": [
   {
    "name": "parameter shadows a function (reported bug)",

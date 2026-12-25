@@ -793,6 +793,41 @@ check('unsafe source edits keep the warning without a replacement', () => {
   const loop = 'export function f(a) { for (let i = a.length; /* keep */ i > 0; --i) log(a[i]) }'
   assert.deepEqual(findings('a.js', loop).filter(n => n.rule === 'index-past-end').map(n => n.suggestion), [''])
 })
+check('constant HTML before a closing brace, literals and typeof in or/and conditions (3.8.2)', () => {
+  const html = text => findings('a.js', text).filter(n => n.title === 'HTML built from a variable').map(n => n.line)
+  // a fixed string stays safe when braces or parentheses close on the same line
+  assert.deepEqual(html('export function f(el) { if (el) { el.innerHTML = "<b>x</b>"; } }\n'), [])
+  assert.deepEqual(html('export function f(el) {\n  if (el) { el.innerHTML = "<b>x</b>" }\n}\n'), [])
+  assert.deepEqual(html('export const f = els => els.forEach(el => (el.innerHTML = ""))\n'), [])
+  // a variable or a built string is still reported
+  assert.deepEqual(html('export function f(el, s) { if (el) { el.innerHTML = s; } }\n'), [1])
+  assert.deepEqual(html('export function f(el, s) {\n  if (el) { el.innerHTML = "<b>" + s + "</b>" }\n}\n'), [2])
+  const cond = (path, text) => findings(path, text).filter(n => /^always-(true-not-equal|false-and)$/.test(n.rule)).map(n => [n.line, n.suggestion])
+  const py = c => 'def f(x, Qa, Qb):\n    if ' + c + ':\n        return 1\n', js = c => 'export function f(x, Qa, Qb) {\n  if (' + c + ') return 1\n}\n'
+  // names (Qa, a, r[k]) may hold equal values, so only two different literals make the condition certain;
+  // strings keep their text and spacing in the suggestion
+  for (const c of ['x != Qa or x != Qb', 'x != a or x != b']) assert.deepEqual(cond('a.py', py(c)), [], c)
+  assert.deepEqual(cond('a.js', js('x !== Qa || x !== Qb')), [])
+  assert.deepEqual(cond('a.js', js('null != r[a] || null != r["b"]')), [])
+  assert.deepEqual(cond('a.py', py('x != 1 or x != 2')), [[2, '    if x != 1 and x != 2:']])
+  assert.deepEqual(cond('a.py', py('x != "a" or x != "b"')), [[2, '    if x != "a" and x != "b":']])
+  assert.deepEqual(cond('a.py', py("x != 'a b' or x != 'c'")), [[2, "    if x != 'a b' and x != 'c':"]])
+  assert.deepEqual(cond('a.js', js('x !== "ab" || x !== "a b"')), [[2, '  if (x !== "ab" && x !== "a b") return 1']])
+  assert.deepEqual(cond('a.py', py('x == "a" and x == "b"')), [[2, '    if x == "a" or x == "b":']])
+  assert.deepEqual(cond('a.js', js('x === "a b" && x === "c"')), [[2, '  if (x === "a b" || x === "c") return 1']])
+  // typeof compares the type, not the value (found on real code with a harmful suggestion)
+  assert.deepEqual(cond('a.js', js("typeof x === 'number' && x === 0")), [])
+  assert.deepEqual(cond('a.js', js("typeof x !== 'string' || x !== ''")), [])
+  // still reported beside other conditions, but with no suggestion: swapping one connective would change precedence
+  assert.deepEqual(cond('a.js', js("typeof x === 'number' && x === 1 && x === 2")), [[2, '']])
+  assert.deepEqual(cond('a.py', py('ok and x != "a" or x != "b"')), [[2, '']])
+  // the same value twice is not a contradiction
+  for (const c of ['x != Qa or x != Qa', 'x != "a" or x != "a"']) assert.deepEqual(cond('a.py', py(c)), [], c)
+  assert.deepEqual(cond('a.js', js('x !== "a" || x !== "a"')), [])
+  // the corrected condition behaves as intended: true only when x is neither value
+  const fixed = new Function('x', 'return ' + cond('a.js', js('x !== "a" || x !== "b"'))[0][1].match(/if \((.*)\) return/)[1])
+  assert.deepEqual(['a', 'b', 'c'].map(fixed), [false, false, true])
+})
 check('robust on hostile input', () => {
   const long = 'x = ' + ' '.repeat(15000) + '\n' + 'y'.repeat(1700) + '(\n'
   const t = performance.now(); findings('a.py', long); findings('a.js', long); assert.ok(performance.now() - t < 500)

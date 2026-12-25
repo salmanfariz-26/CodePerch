@@ -1,6 +1,6 @@
-# CodePerch ML
+# Snag ML
 
-The machine-learning part of CodePerch is one small model: it flags calls whose arguments look swapped. Everything else the review reports comes from parsers and rules in [`docs/engine.js`](../docs/engine.js), measured in the benchmark report.
+The machine-learning part of Snag is one small model: it flags calls whose arguments look swapped. Everything else the review reports comes from parsers and rules in [`docs/engine.js`](../docs/engine.js), measured in the benchmark report.
 
 - [Model card](MODEL_CARD.md): what the model is, how it was chosen, results and limits
 - [Datasets](DATASETS.md): sources, licences, splits and leakage controls
@@ -53,4 +53,4 @@ node tests-web/checks.mjs
 
 Seeds are fixed, so the same downloads give the same split and model. GitHub occasionally removes files, so a later fetch may get slightly fewer; the counts are printed. After retraining, review the diff in `docs/model.js` and rebuild the Mac app.
 
-CodePerch never collects user code. Do not add a project's code to training without its owner's permission.
+Snag never collects user code. Do not add a project's code to training without its owner's permission.

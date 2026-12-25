@@ -310,7 +310,10 @@ globalThis.PerchStructure = (() => {
       const text = (m, k) => code.slice(m.indices[k][0], m.indices[k][1]).trim()
       // Suggestion: the original line with the connective inside match m replaced (found on the masked
       // line, applied at the same columns of the raw line, so strings and comments are kept).
-      const swapJoin = (m, re, repl) => { const [s, e] = m.indices[0], c = re.exec(l.slice(s, e)); return c ? {line: r.slice(0, s + c.index) + repl + r.slice(s + c.index + c[0].length)} : '' }
+      // The search starts after the first value (group 2): a masked string is Q plus spaces, and those
+      // spaces must not be read as the spaces around the connective.
+      // No suggestion when another connective shares the line: precedence would change what the rest means.
+      const swapJoin = (m, re, repl) => { if (/&&|\|\||\b(?:and|or)\b/.test(l.slice(0, m.indices[0][0]) + ' ' + l.slice(m.indices[0][1]))) return ''; const g = m.indices[2], s = g ? g[0] + r.slice(g[0], g[1]).trimEnd().length : m.indices[0][0], e = m.indices[0][1], c = re.exec(l.slice(s, e)); return c ? {line: r.slice(0, s + c.index) + repl + r.slice(s + c.index + c[0].length)} : '' }
 
       // Condition always true: x == 'a' or 'b'
       // A Q in the masked line is a string only where the original line has a quote at that column;
@@ -325,16 +328,19 @@ globalThis.PerchStructure = (() => {
           lang === 'py' ? 'Compare each value, or use membership: ' + (v ? v[1] : 'x') + ' in (…).' : 'Compare each value, or use [ … ].includes(' + (v ? v[1] : 'x') + ').',
           '', 'always-true-or')
       }
-      // x != a or x != b is always true; x == 'a' and x == 'b' is always false.
+      // x != 'a' or x != 'b' is always true; x == 'a' and x == 'b' is always false. In JavaScript the first
+      // operand must not follow typeof: typeof x === 'number' && x === 0 compares two different things.
       {
-        const ne = lang === 'py' ? /(?<![\w.])([\w.]+)\s*!=\s*(Q *|[^\sQ][^\s]*)\s+or\s+\1\s*!=\s*(Q *|[^\sQ:][^\s:]*)/d : /(?<![\w$.])([\w$.]+)\s*!==?\s*(Q *|[^\s|&)Q][^\s|&)]*)\s*\|\|\s*\1\s*!==?\s*(Q *|[^\s|&)Q][^\s|&)]*)/d
+        const ne = lang === 'py' ? /(?<![\w.])([\w.]+)\s*!=\s*(Q *|-?\d+(?:\.\d+)?)\s+or\s+\1\s*!=\s*(Q *|-?\d+(?:\.\d+)?)(?![\w.])/d : /(?<![\w$.])(?<!\btypeof\s+)([\w$.]+)\s*!==?\s*(Q *|-?\d+(?:\.\d+)?)\s*\|\|\s*\1\s*!==?\s*(Q *|-?\d+(?:\.\d+)?)(?![\w$.])/d
         const m = (t.includes('!=') && (t.includes(' or ') || t.includes('||'))) ? ne.exec(l) : null
-        if (m && text(m, 2) !== text(m, 3) && (!/^Q/.test(text(m, 2)) || isLiteral(m, 2)) && (!/^Q/.test(text(m, 3)) || isLiteral(m, 3)))
+        // Only two different literal values are certain to differ (x != a or x != b is false when a == b == x).
+        // text() reads the original line, so strings compare by their real contents; isLiteral keeps names such as Qa out.
+        if (m && text(m, 2) !== text(m, 3) && isLiteral(m, 2) && isLiteral(m, 3))
           add(i, 'Logic', 'high', 'likely', 'Condition is always true', m[1] + ' cannot equal both values at once, so one of the two "not equal" checks is always true.',
             'The branch runs for every value, including the two you meant to exclude.', 'Use ' + (lang === 'py' ? 'and' : '&&') + ' to require both, or a membership test.',
             swapJoin(m, lang === 'py' ? /\s+or\s+/ : /\s*\|\|\s*/, lang === 'py' ? ' and ' : ' && '), 'always-true-not-equal')
         const eq = lang === 'py' ? /(?<![\w.])([\w.]+)\s*==\s*(Q\s*|-?\d+(?:\.\d+)?)\s+and\s+\1\s*==\s*(Q\s*|-?\d+(?:\.\d+)?)(?![\w.])/d
-          : /(?<![\w$.])([\w$.]+)\s*===?\s*(Q\s*|-?\d+(?:\.\d+)?)\s*&&\s*\1\s*===?\s*(Q\s*|-?\d+(?:\.\d+)?)(?![\w$.])/d
+          : /(?<![\w$.])(?<!\btypeof\s+)([\w$.]+)\s*===?\s*(Q\s*|-?\d+(?:\.\d+)?)\s*&&\s*\1\s*===?\s*(Q\s*|-?\d+(?:\.\d+)?)(?![\w$.])/d
         const e = (t.includes('==') && (t.includes(' and ') || t.includes('&&'))) ? eq.exec(l) : null
         if (e && text(e, 2) !== text(e, 3) && isLiteral(e, 2) && isLiteral(e, 3))
           add(i, 'Logic', 'high', 'likely', 'Condition is always false', e[1] + ' cannot equal two different values at once.',

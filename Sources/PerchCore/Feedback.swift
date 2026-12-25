@@ -37,7 +37,7 @@ public final class Feedback: @unchecked Sendable {
 
   private func load() -> JSValue? {
     if let api { return api }
-    let bundle = Bundle.main.url(forResource: "CodePerch_PerchCore", withExtension: "bundle")
+    let bundle = Bundle.main.url(forResource: "Snag_PerchCore", withExtension: "bundle")
       .flatMap { Bundle(url: $0) } ?? Bundle.module
     guard let made = JSContext(), let url = bundle.url(forResource: "feedback", withExtension: "js"),
       let code = try? String(contentsOf: url, encoding: .utf8)

@@ -7,4 +7,4 @@ if ! xcode-select -p > /dev/null 2>&1; then
     exit 1
 fi
 ./scripts/bundle.sh
-open dist/CodePerch.app
+open dist/Snag.app

@@ -1,4 +1,4 @@
-// CodePerch review engine v3.3. Shared by the web worker, the Node checks and
+// Snag review engine v3.3. Shared by the web worker, the Node checks and
 // JavaScriptCore on macOS. Source text is data: it is parsed and scanned,
 // never executed. Each finding carries a certainty:
 //   confirmed - the language itself rejects this, or the result is certain
@@ -590,8 +590,9 @@ globalThis.PerchEngine = (() => {
       if ((js && /(?:^|[^\w$.])eval\s*\(|\bnew\s+Function\s*\(/.test(l)) || (py && /(?:^|[^\w.])(?:eval|exec)\s*\(/.test(l)))
         add(i, 'Security', 'high', 'likely', 'Code built from text is executed', 'eval/exec runs a string as code.',
           'If any part of that string comes from a user, file or network, they can run their own code.', py ? 'Use ast.literal_eval for literals, or a dict of allowed operations.' : 'Use JSON.parse for data, or a lookup table of allowed functions.')
-      // a fixed string literal (a quote in the original where the masked line shows Q) is safe; a name such as Q is not
-      const htmlTail = js && /\.(?:inner|outer)HTML\s*\+?=\s*(Q\s*)?;?$/d.exec(lines[i])
+      // a fixed string literal (a quote in the original where the masked line shows Q) is safe; a name such as Q is not.
+      // Closing braces or parentheses after it (`if (el) { el.innerHTML = "<b>x</b>"; }`) don't change that.
+      const htmlTail = js && /\.(?:inner|outer)HTML\s*\+?=\s*(Q\s*)?;?[\s;})]*$/d.exec(lines[i])
       const htmlConstant = htmlTail && (!htmlTail.indices[1] || /["']/.test(raw[i][htmlTail.indices[1][0]] || ''))
       if (js && /\.(?:innerHTML|outerHTML)\s*\+?=/.test(l) && (/\.(?:inner|outer)HTML\s*\+?=.*\$\{/.test(r) || !htmlConstant))
         add(i, 'Security', 'high', 'likely', 'HTML built from a variable', 'innerHTML parses the assigned value as HTML.',
