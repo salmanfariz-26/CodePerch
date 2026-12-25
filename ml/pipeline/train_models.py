@@ -311,7 +311,7 @@ def main():
     else:
         export["kind"] = "logistic-old"
         export["weights"] = [round(float(lr_old.intercept_[0]), 6)] + [round(float(w), 6) for w in lr_old.coef_[0]]
-    # False-alarm table for the interface: among correct calls from projects the
+    # False-alarm table for the interface: among argument pairs of correct calls from projects the
     # model never trained on (validation + test), how many score at least s?
     held = subset(rows, "val", {"corpus"}) + subset(rows, "test", {"corpus"})
     hs = np.sort(score(held))[::-1]
@@ -319,7 +319,7 @@ def main():
     for k in (1, 2, 3, 5, 8, 12, 20, 30, 50):
         if k <= len(hs) and hs[k - 1] >= t:
             table.append([round(float(hs[k - 1]), 6), k, len(hs)])
-    export["false_alarms"] = table  # [score, correct calls at or above it, correct calls checked]
+    export["false_alarms"] = table  # [score, correct pairs at or above it, correct pairs checked]
     report["false_alarm_table"] = table
     text = "globalThis.PerchModel = " + json.dumps(export, separators=(",", ":")) + "\n"
     (REPO / "docs" / "model.js").write_text(text)

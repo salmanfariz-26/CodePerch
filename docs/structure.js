@@ -308,6 +308,9 @@ globalThis.PerchStructure = (() => {
       const code = r.slice(0, l.length)  // raw text without the comment, same columns
       const indentNow = l.match(/^\s*/)[0].length
       const text = (m, k) => code.slice(m.indices[k][0], m.indices[k][1]).trim()
+      // Suggestion: the original line with the connective inside match m replaced (found on the masked
+      // line, applied at the same columns of the raw line, so strings and comments are kept).
+      const swapJoin = (m, re, repl) => { const [s, e] = m.indices[0], c = re.exec(l.slice(s, e)); return c ? {line: r.slice(0, s + c.index) + repl + r.slice(s + c.index + c[0].length)} : '' }
 
       // Condition always true: x == 'a' or 'b'
       const orConst = lang === 'py' ? /==\s*[^\s=]+\s+or\s+(?:Q\s*|-?\d+(?:\.\d+)?\b)(?=\s*(?:or\b|and\b|:|\)|$))/
@@ -326,14 +329,14 @@ globalThis.PerchStructure = (() => {
         if (m && text(m, 2) !== text(m, 3))
           add(i, 'Logic', 'high', 'likely', 'Condition is always true', m[1] + ' cannot equal both values at once, so one of the two "not equal" checks is always true.',
             'The branch runs for every value, including the two you meant to exclude.', 'Use ' + (lang === 'py' ? 'and' : '&&') + ' to require both, or a membership test.',
-            l.trim().replace(lang === 'py' ? /\s+or\s+/ : /\s*\|\|\s*/, lang === 'py' ? ' and ' : ' && '), 'always-true-not-equal')
+            swapJoin(m, lang === 'py' ? /\s+or\s+/ : /\s*\|\|\s*/, lang === 'py' ? ' and ' : ' && '), 'always-true-not-equal')
         const eq = lang === 'py' ? /(?<![\w.])([\w.]+)\s*==\s*(Q\s*|-?\d+(?:\.\d+)?)\s+and\s+\1\s*==\s*(Q\s*|-?\d+(?:\.\d+)?)(?![\w.])/d
           : /(?<![\w$.])([\w$.]+)\s*===?\s*(Q\s*|-?\d+(?:\.\d+)?)\s*&&\s*\1\s*===?\s*(Q\s*|-?\d+(?:\.\d+)?)(?![\w$.])/d
         const e = (t.includes('==') && (t.includes(' and ') || t.includes('&&'))) ? eq.exec(l) : null
         if (e && text(e, 2) !== text(e, 3))
           add(i, 'Logic', 'high', 'likely', 'Condition is always false', e[1] + ' cannot equal two different values at once.',
             'This branch can never run.', 'Use ' + (lang === 'py' ? 'or' : '||') + ' if either value should match.',
-            l.trim().replace(lang === 'py' ? /\s+and\s+/ : /\s*&&\s*/, lang === 'py' ? ' or ' : ' || '), 'always-false-and')
+            swapJoin(e, lang === 'py' ? /\s+and\s+/ : /\s*&&\s*/, lang === 'py' ? ' or ' : ' || '), 'always-false-and')
       }
       // A length is never negative.
       {
@@ -355,7 +358,8 @@ globalThis.PerchStructure = (() => {
         if (got !== null && got !== undefined && !valid.includes(got)) {
           const best = valid.map(v => [v, [...v].filter((c, k) => got[k] === c).length]).sort((a, b) => b[1] - a[1])[0][0]
           add(i, 'Logic', 'high', 'confirmed', 'typeof never returns this', 'typeof returns one of ' + valid.join(', ') + '. "' + got + '" is not one of them.',
-            'The comparison is always false (or always true with !==), so the check never works.', 'Compare with "' + best + '".', r.trim().replace(got, best), 'typeof-value')
+            'The comparison is always false (or always true with !==), so the check never works.', 'Compare with "' + best + '".',
+            {line: (at => r.slice(0, at) + best + r.slice(at + got.length))(m.index + m[0].indexOf(m[1] ?? m[3]) + 1)}, 'typeof-value')
         }
       }
       // Repeated condition in one if/elif chain.

@@ -61,7 +61,11 @@ enum SharedEngine {
         let action = row["action"] as? String,
         let source = files.first(where: { $0.path == path }), source.lines.indices.contains(line - 1)
       else { continue }
-      let fix = (row["suggestion"] as? String).map { $0.isEmpty ? "" : " Try " + $0 + "." } ?? ""
+      // A suggestion is a whole corrected line (or an expression); shown without its indentation.
+      let fix = (row["suggestion"] as? String).map { s -> String in
+        let code = s.trimmingCharacters(in: .whitespaces)
+        return code.isEmpty ? "" : " Suggested: " + code
+      } ?? ""
       findings.append(
         Finding(
           Kind(engine: row["kind"] as? String), title, reason, action + fix, path, line,

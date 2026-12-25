@@ -648,6 +648,73 @@ check('loop boundaries, built-ins and loop headers (3.8.1)', () => {
   }
   assert.equal(PerchFeedback.apply(JSON.stringify({version: 2, votes: {}, hiddenRules: {p: ['r', 7]}}), [{rule: 'r', kind: 'Logic', severity: 'low', certainty: 'possible'}], 'p').hidden.length, 1)
 })
+check('suggested corrections and scoped built-ins (3.8.1 release)', () => {
+  const sug = (path, text, rule) => review([{path, text}]).notes.filter(n => n.rule === rule || n.title === rule).map(n => n.suggestion)
+  // Corrections are built from the original line: strings, comments and spacing survive, no placeholders.
+  assert.deepEqual(sug('a.js', 'const n = ["10", "20"].map(parseInt);\n', 'parseInt receives the index as radix'), ['const n = ["10", "20"].map(s => parseInt(s, 10));'])
+  assert.deepEqual(sug('a.py', 'def f(x):\n    if x==None:\n        return 1\n', 'Compare None with is'), ['    if x is None:'])
+  assert.deepEqual(sug('a.py', 'def f(x):\n    if x != None:  # "!= None"\n        return 1\n', 'Compare None with is'), ['    if x is not None:  # "!= None"'])
+  assert.deepEqual(sug('a.py', 'def f(value):\n    if value is "hello":\n        return 1\n', 'Identity used for a value'), ['    if value == "hello":'])
+  assert.deepEqual(sug('a.py', 'def f(v):\n    if v is not 5:  # is 5\n        return 1\n', 'Identity used for a value'), ['    if v != 5:  # is 5'])
+  assert.deepEqual(sug('a.js', 'export const f = x => x !== NaN // "NaN"\n', 'Comparison with NaN'), ['export const f = x => !Number.isNaN(x) // "NaN"'])
+  assert.deepEqual(sug('a.js', 'export const g = (s) => s.indexOf("a, b") > 0\n', 'First position is missed'), ['export const g = (s) => s.indexOf("a, b") >= 0'])
+  assert.deepEqual(sug('a.js', "export const c = (o) => JSON.parse(JSON.stringify(o)) // 'copy'\n", 'Deep copy through JSON'), ["export const c = (o) => structuredClone(o) // 'copy'"])
+  assert.deepEqual(sug('a.py', 'def f(d):\n    for k in d.keys():  # "x.keys()"\n        print(k)\n', 'Unnecessary .keys()'), ['    for k in d:  # "x.keys()"'])
+  assert.deepEqual(sug('a.js', "export function t(x) {\n  if (typeof x === 'strng') return 'strng'\n}\n", 'typeof-value'), ["  if (typeof x === 'string') return 'strng'"])
+  assert.deepEqual(sug('a.ts', 'export function m(lo: number, hi: number) {\n  const mid = Math.floor(lo + hi / 2) // "mid"\n  return mid\n}\n', 'operator-precedence'), ['  const mid = Math.floor((lo + hi) / 2) // "mid"'])
+  assert.deepEqual(sug('a.js', 'export const last = (a) => a[a.length] // "a[a.length]"\n', 'index-past-end'), ['export const last = (a) => a[a.length - 1] // "a[a.length]"'])
+  assert.deepEqual(sug('a.py', 'import yaml\ndef f(s):\n    return yaml.load(s, Loader=yaml.FullLoader)\n', 'Unsafe YAML loading'), [''], 'safe_load takes no Loader argument')
+  // Every suggestion shown is checked: it must change the line and the file must still parse.
+  assert.equal(PerchEngine.checkFix('a.js', 'const x = 1\n', 1, 'const x = (1'), '')
+  assert.equal(PerchEngine.checkFix('a.js', 'const x = 1\n', 1, 'const x = 1'), '')
+  assert.equal(PerchEngine.checkFix('a.ts', 'const x: number = 1\n', 1, 'const x: number = 1 +'), '')
+  assert.equal(PerchEngine.checkFix('a.py', 'x = 1\n', 1, 'x = (1'), '')
+  assert.equal(PerchEngine.checkFix('a.js', 'const x = 1\n', 1, 'const x = 2'), 'const x = 2')
+  // Reverse loops: the suggested header reads every item exactly once. The fixtures are this test's
+  // own code, run before and after the suggested line replaces the reported one.
+  const loop = (header, body = 'sum += a[i]') => 'export function total(a) {\n  let sum = 0\n  ' + header + '\n    ' + body + '\n  return sum\n}\n'
+  const run = (text, a) => new Function(text.replace('export ', '') + '\nreturn total')()(a)
+  for (const header of ['for (let i = a.length; i > 0; --i)', 'for (let i = a.length; i >= 0; i--)', 'for (let i = a.length; i !== 0; i--)', 'for (let i = a.length; 0 < i; i -= 1)',
+    'for (let i = a.length; i >= 1; i = i - 1)', 'for (let i = a.length; i; i--)', 'for (let i = a.length; i > -1; --i)']) {
+    const text = loop(header), n = review([{path: 'a.js', text}]).notes.find(x => x.rule === 'index-past-end')
+    assert.ok(n && n.line === 3 && n.suggestion, header)
+    const lines = text.split('\n'); lines[2] = n.suggestion
+    const fixed = lines.join('\n')
+    for (const a of [[], [10], [10, 20, 30]]) assert.equal(run(fixed, a), a.reduce((x, y) => x + y, 0), header + ' on ' + JSON.stringify(a))
+    assert.ok(Number.isNaN(run(text, [10, 20, 30])), 'the original reads a[a.length]')
+    assert.equal(review([{path: 'a.js', text: fixed}]).notes.filter(x => x.rule === 'index-past-end').length, 0, 'the fix is not reported again')
+  }
+  assert.equal(sug('a.js', loop('for (let i = a.length; i > 0; i -= 2)'), 'index-past-end')[0], '', 'no rewrite for a step other than 1')
+  // Guards: one after the read, or one that doesn't rule out a.length, protects nothing.
+  assert.equal(sug('a.js', loop('for (let i = a.length; i >= 0; i--) {', 'sum += a[i]\n    if (i === a.length) continue\n  }'), 'index-past-end').length, 1)
+  assert.equal(sug('a.js', loop('for (let i = a.length; i >= 0; i--) {', 'if (i > a.length) continue\n    sum += a[i]\n  }'), 'index-past-end').length, 1)
+  assert.equal(sug('a.js', loop('for (let i = a.length; i >= 0; i--) {', 'if (i >= a.length) continue\n    sum += a[i]\n  }'), 'index-past-end').length, 0)
+  // Forward loop guarded on its own line is an end marker, not a bug.
+  assert.equal(sug('a.js', loop('for (let i = 0; i <= a.length; i++) if (i < a.length) sum += a[i]', ''), 'Loop runs one step too far').length, 0)
+  assert.deepEqual(sug('a.js', loop('for (let i = 0; i <= a.length; i++)'), 'Loop runs one step too far'), ['  for (let i = 0; i < a.length; i++)'])
+  // Built-ins follow lexical scope: shadowed in one function only, the rest of the file is still checked.
+  const at = (path, text, title) => review([{path, text}]).notes.filter(n => n.title === title).map(n => n.line)
+  assert.deepEqual(at('a.js', 'function convert(parseInt, values) {\n    return values.map(parseInt);\n}\nconvert(Number, ["10", "20"]);\n', 'parseInt receives the index as radix'), [])
+  assert.deepEqual(at('a.js', 'function convert(parseInt, values) {\n    return values.map(parseInt);\n}\nexport const bad = ["1", "2"].map(parseInt)\n', 'parseInt receives the index as radix'), [4])
+  assert.deepEqual(at('a.js', 'export function f(NaN, x) {\n  return x === NaN\n}\nexport const g = y => y === NaN\n', 'Comparison with NaN'), [4])
+  assert.deepEqual(at('a.js', 'export function f(Array) {\n  return new Array(3).fill([])\n}\nexport const g = new Array(3).fill([])\n', 'Every slot shares one object'), [4])
+  assert.deepEqual(at('a.js', 'const JSON = {parse: x => x, stringify: x => x}\nexport const c = o => JSON.parse(JSON.stringify(o))\n', 'Deep copy through JSON'), [])
+  assert.deepEqual(at('a.py', 'def f(sorted, xs):\n    return sorted(xs)[0]\n\ndef g(xs):\n    return sorted(xs)[0]\n', 'Full sort for one item'), [5])
+  assert.deepEqual(at('a.py', 'def f(xs):\n    len = lambda v: 3\n    for i in range(len(xs) + 1):\n        print(xs[i])\n\ndef g(xs):\n    for i in range(len(xs) + 1):\n        print(xs[i])\n', 'Range may run past the end'), [7])
+  assert.equal(review([{path: 'a.js', text: '#!/usr/bin/env node\nconst code = 1\nexport { code }\n'}]).notes.filter(n => n.rule === 'misspelled-name').length, 0, 'a shebang is not code')
+  assert.equal(review([{path: 'a.js', text: 'const pages = 1\nexport const e = p => new Error(`\\`pages${p}\\` and modules`)\nconst module = 2\nexport { pages, module }\n'}]).notes.filter(n => n.rule === 'misspelled-name').length, 0, 'escaped backticks stay inside the template')
+  assert.equal(review([{path: 'a.js', text: 'const module = 1, name = 2\nexport const m = x => `a ${x ? `b` : `c`} d`\nexport const n = y => `modules named ${y}`\nexport { module, name }\n'}]).notes.filter(n => n.rule === 'misspelled-name').length, 0, 'templates nested in ${} keep the outer one masked')
+  assert.deepEqual(PerchEngine.clean(['a(`x ${f(`y`)} z`, b)', 'c(`', '${ {k: `}`} } q`)', 'd("s")'], false), ['a(               , b)', 'c(', '                )', 'd(Q  )'], 'nested templates, across lines')
+  // One long Python statement with many calls (a table of calls) took 9.6 s before 3.8.1: the
+  // comprehension check rescanned the statement from its start for every call.
+  const table = 'def f(a, b):\n    return a\n\nTABLE = [\n' + Array.from({length: 4000}, (_, k) => '    f(' + k + ', [y for y in range(3)]),\n').join('') + ']\n'
+  const started = performance.now(); PerchEngine.analyzeFile('t.py', table)
+  assert.ok(performance.now() - started < 2000, 'long statement reviewed in ' + Math.round(performance.now() - started) + ' ms')
+  // Array.find returns the element, not a position; indexOf, findIndex and str.find return positions.
+  assert.deepEqual(at('a.js', 'export const g = (xs) => xs.find(x => x.id) > 0\n', 'First position is missed'), [])
+  assert.deepEqual(at('a.js', 'export const g = (xs) => xs.findIndex(x => x.id) > 0\n', 'First position is missed'), [1])
+  assert.deepEqual(at('a.py', 'def f(s):\n    return s.find("a") > 0\n', 'First position is missed'), [2])
+})
 check('robust on hostile input', () => {
   const long = 'x = ' + ' '.repeat(15000) + '\n' + 'y'.repeat(1700) + '(\n'
   const t = performance.now(); findings('a.py', long); findings('a.js', long); assert.ok(performance.now() - t < 500)

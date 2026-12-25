@@ -835,6 +835,7 @@ globalThis.PerchSemantic = (() => {
   }
 
   // ---- the checks
+  const BUILTIN_WATCH = new Set(['NaN', 'parseInt', 'Array', 'Number', 'Object', 'JSON', 'Promise', 'Math', 'undefined'])
   function analyzeJs(text, ext, add) {
     const r = parse(text, ext)
     if (!r || !r.ast || r.errors.some(e => !NOT_SYNTAX.test(e.reasonCode || ''))) return null
@@ -844,6 +845,14 @@ globalThis.PerchSemantic = (() => {
     const lineOf = n => n.loc ? n.loc.start.line - 1 : 0
     const src = n => text.slice(n.start, n.end)
     const facts = {fns: {}, uses: [], reexports: {}, stars: []}
+    // Lines where a watched built-in name refers to a local binding (a parameter, const, import...)
+    // and lines where it refers to the global. Line rules about built-ins use this to step aside only
+    // where the name is really shadowed.
+    facts.builtins = {}
+    for (const ref of tree.refs) if (BUILTIN_WATCH.has(ref.node.name) && ref.node.loc) {
+      const b = facts.builtins[ref.node.name] || (facts.builtins[ref.node.name] = {local: [], global: []})
+      ;(ref.decl ? b.local : b.global).push(ref.node.loc.start.line - 1)
+    }
     const unwrapX = n => { while (n && /^(TSAsExpression|TSSatisfiesExpression|TSNonNullExpression|ParenthesizedExpression|TSTypeAssertion)$/.test(n.type)) n = n.expression; return n }
     const global = id => id && id.type === 'Identifier' && !(tree.refOf.get(id) && tree.refOf.get(id).decl)
 
@@ -944,7 +953,7 @@ globalThis.PerchSemantic = (() => {
       return literal(d.init)
     }
     const shown = l => l.type === 'StringLiteral' ? JSON.stringify(l.value) : String(l.value)
-    const boundary = boundaries(tree, add, src)
+    const boundary = boundaries(tree, add, src, text)
     ;(function walk(n) {
       if (!n || typeof n.type !== 'string') return
       boundary(n)
@@ -1126,8 +1135,15 @@ globalThis.PerchSemantic = (() => {
   }
 
   // Index and arithmetic slips visible in the syntax tree alone.
-  function boundaries(tree, add, src) {
+  function boundaries(tree, add, src, text) {
     const {parents} = tree
+    // A suggestion is the whole source line with one range replaced (the engine re-parses the file
+    // with it before showing it). Ranges that span lines get no suggestion.
+    const lineEdit = (from, to, repl) => {
+      if (from.loc.start.line !== to.loc.end.line) return ''
+      const a = text.lastIndexOf('\n', from.start - 1) + 1, b = text.indexOf('\n', to.end)
+      return {line: (text.slice(a, from.start) + repl + text.slice(to.end, b < 0 ? text.length : b)).replace(/\r$/, '')}
+    }
     const unwrap = n => { while (n && /^(TSAsExpression|TSSatisfiesExpression|TSNonNullExpression|ParenthesizedExpression|TSTypeAssertion)$/.test(n.type)) n = n.expression; return n }
     // A built-in name only counts when nothing in scope declares it (const Math = {...} is not Math).
     const isGlobal = id => !(tree.refOf.get(id) && tree.refOf.get(id).decl)
@@ -1156,7 +1172,17 @@ globalThis.PerchSemantic = (() => {
       const [op, other] = c, k = numOf(other)
       if (lengthOf(other, arr)) return op === '<=' || op === '>=' || op === '===' || op === '=='
       if (k === null) return false
-      return op === '>=' ? k <= 1 : op === '>' ? k < 1 : op === '!==' || op === '!=' ? k < 0 : false }
+      return op === '>=' ? k <= 1 : op === '>' ? k < 1 : op === '!==' || op === '!=' ? k <= 0 : false }
+    // Does the condition still hold at index 0? null when it isn't a simple lower bound.
+    const admitsZero = (t, name) => { t = unwrap(t)
+      if (isName(t, name)) return false
+      const c = cmp(t, name), k = c && numOf(c[1])
+      if (!c || k === null) return null
+      return c[0] === '>=' ? k <= 0 : c[0] === '>' ? k < 0 : c[0] === '!==' || c[0] === '!=' ? k !== 0 : null }
+    const stepOne = (u, name) => { u = unwrap(u)
+      if (u.type === 'UpdateExpression') return true
+      if (u.operator === '-=') return numOf(u.right) === 1
+      return u.type === 'AssignmentExpression' && numOf(unwrap(u.right).right) === 1 }
     // Does the update lower the index?
     const lowers = (u, name) => { u = unwrap(u)
       if (u.type === 'UpdateExpression') return u.operator === '--' && isName(u.argument, name)
@@ -1180,7 +1206,8 @@ globalThis.PerchSemantic = (() => {
       // index < length, index <= length - 1, index !== length: true means "not length"
       const below = (isLen && (op === '<' || op === '!==' || op === '!=')) || (lenMinus1 && (op === '<=' || op === '<' || op === '===' || op === '=='))
       // index === length, index >= length, index > length - 1: false means "not length"
-      const atOrAbove = (isLen && (op === '===' || op === '==' || op === '>=' || op === '>')) || (lenMinus1 && (op === '>' || op === '!==' || op === '!='))
+      // (index > length is false at length itself, so it rules nothing out)
+      const atOrAbove = (isLen && (op === '===' || op === '==' || op === '>=')) || (lenMinus1 && (op === '>' || op === '!==' || op === '!='))
       return when ? below : atOrAbove }
     const changes = (s, name) => { let hit = false
       ;(function w(x) { if (hit || !x || typeof x.type !== 'string' || /Function/.test(x.type)) return
@@ -1215,14 +1242,24 @@ globalThis.PerchSemantic = (() => {
       ;(function w(x) { if (hit || !x || typeof x.type !== 'string' || /Function/.test(x.type)) return
         if (x.type === 'MemberExpression' && x.computed && src(x.object) === src(arr) && isName(x.property, name) && !isWrite(x) && !guarded(x, n.body, name, arr)) hit = x
         for (const [, c] of children(x)) w(c) })(n.body)
-      if (hit) report(n, 'Logic', 'high', 'likely', 'Loop starts one past the end', 'The loop starts at ' + src(start) + ' and reads ' + src(hit) + ' before lowering ' + name + ', so its first pass reads past the end.',
-        'The first item read is undefined.', 'Start at ' + src(start) + ' - 1.', src(start) + ' - 1', 'index-past-end')
+      if (!hit) return
+      // A complete fix visits every item once, a.length - 1 down to 0: start one lower, and when the
+      // condition stops before 0 (i > 0, i >= 1, i !== 0, bare i), run while i >= 0 instead.
+      // Changing only the start would skip a[0].
+      const zero = admitsZero(n.test, name), simple = zero !== null && stepOne(n.update, name)
+      const init = text.slice(n.init.start, start.start) + src(start) + ' - 1' + text.slice(start.end, n.init.end)
+      const header = init + '; ' + (zero ? src(n.test) : name + ' >= 0') + '; ' + src(n.update)
+      const items = src(arr) + '.length - 1 down to 0'
+      report(n, 'Logic', 'high', 'likely', 'Loop starts one past the end', 'The loop starts at ' + src(start) + ' and reads ' + src(hit) + ' before lowering ' + name + ', so its first pass reads past the end.',
+        zero ? 'The first item read is undefined.' : 'The first item read is undefined, and ' + src(arr) + '[0] is never read.',
+        zero ? 'Start at ' + src(start) + ' - 1 so the loop reads ' + items + '.' : 'Start at ' + src(start) + ' - 1 and continue while ' + name + ' >= 0, so the loop reads ' + items + '.',
+        simple ? lineEdit(n.init, n.update, header) : '', 'index-past-end')
     }
     const check = n => {
       // arr[arr.length] read: always undefined (writing there appends, which is fine).
       if (n.type === 'MemberExpression' && n.computed && plain(n.object) && lengthOf(n.property, n.object) && !isWrite(n))
         report(n, 'Logic', 'high', 'likely', 'Reads one past the end', src(n) + ' is always undefined: the last item is at ' + src(n.object) + '[' + src(n.object) + '.length - 1].',
-          'Code after this works with undefined instead of the last item.', 'Use .length - 1, or .at(-1).', src(n.object) + '[' + src(n.object) + '.length - 1]', 'index-past-end')
+          'Code after this works with undefined instead of the last item.', 'Use .length - 1, or .at(-1).', lineEdit(n, n, src(n.object) + '[' + src(n.object) + '.length - 1]'), 'index-past-end')
       // A loop counting down from a.length whose first pass reads a[i] (a[a.length]) with nothing in between
       // that rules that out: for (let i = a.length; i >= 0; i--) or i > 0, any update that lowers i.
       if (n.type === 'ForStatement' && n.init && n.test && n.update) reverseLoop(n)
@@ -1262,7 +1299,7 @@ globalThis.PerchSemantic = (() => {
           const r = e.right
           if (r.type === 'BinaryExpression' && r.operator === '/' && num(r.right) === 2 && !(r.extra && r.extra.parenthesized) && plain(r.left) && plain(e.left))
             report(n, 'Logic', 'high', 'likely', 'Average without parentheses', src(e) + ' divides only ' + src(r.left) + ' by 2, because / runs before +.',
-              name + ' ends up past the middle.', 'Write (' + src(e.left) + ' + ' + src(r.left) + ') / 2.', '(' + src(e.left) + ' + ' + src(r.left) + ') / 2', 'operator-precedence')
+              name + ' ends up past the middle.', 'Write (' + src(e.left) + ' + ' + src(r.left) + ') / 2.', lineEdit(e, e, '(' + src(e.left) + ' + ' + src(r.left) + ') / 2'), 'operator-precedence')
         }
       }
     }

@@ -1067,16 +1067,28 @@ globalThis.PerchProject = (() => {
       return r && r.kind === 'class' ? classSig(r.scope, seen) : null
     }
     // A comprehension or lambda around `off` that binds `name` hides the outer one.
+    // Calls are checked in order through each statement, so the bracket stack, the names each
+    // bracket's comprehensions bind, and the statement's lambdas are kept between calls instead of
+    // being rescanned from the statement start (that was quadratic in one long statement).
+    const hiddenState = new Map(), forNames = new Map()
     const hidden = (st, off, name) => {
-      const re = new RegExp('\\b' + name + '\\b')
-      const opens = []
-      for (let k = st.from; k < off; k++) { const c = C[k]; if ('([{'.includes(c)) opens.push(k); else if (')]}'.includes(c)) opens.pop() }
-      for (const o of opens) {
-        const close = closing(C, o), group = C.slice(o, close > 0 ? close : st.to)
-        for (const m of group.matchAll(/\bfor\s+([\s\S]+?)\s+in\b/g)) if (targetNames(m[1], []).includes(name)) return true
+      let h = hiddenState.get(st)
+      if (!h || off < h.pos) { h = {pos: st.from, opens: [], lambdas: null}; hiddenState.set(st, h) }
+      for (let k = h.pos; k < off; k++) { const c = C[k]; if ('([{'.includes(c)) h.opens.push(k); else if (')]}'.includes(c)) h.opens.pop() }
+      h.pos = off
+      for (const o of h.opens) {
+        let names = forNames.get(o)
+        if (!names) {
+          const close = closing(C, o), group = C.slice(o, close > 0 ? close : st.to)
+          names = new Set()
+          for (const m of group.matchAll(/\bfor\s+([\s\S]+?)\s+in\b/g)) for (const n of targetNames(m[1], [])) names.add(n)
+          forNames.set(o, names)
+        }
+        if (names.has(name)) return true
       }
-      for (const m of C.slice(st.from, off).matchAll(/\blambda\b([^:]*):/g)) if (m[1].split(',').some(p => p.replace(/^\s*\*{0,2}/, '').split('=')[0].trim() === name)) return true
-      return false
+      if (!h.lambdas) h.lambdas = [...C.slice(st.from, st.to).matchAll(/\blambda\b([^:]*):/g)]
+        .map(m => [st.from + m.index + m[0].length, m[1].split(',').map(p => p.replace(/^\s*\*{0,2}/, '').split('=')[0].trim())])
+      return h.lambdas.some(([end, params]) => end <= off && params.includes(name))
     }
 
     // A method whose body is only a docstring, pass, ..., or a raise is a placeholder.

@@ -195,6 +195,18 @@ with sync_playwright() as p:
     assert blocked.locator(".note", has_text="Comparison with NaN").count()==1
     assert "parser didn't load" in blocked.inner_text("#notice")
     assert not page.is_visible("#notice") or "parser" not in page.inner_text("#notice")
+    # 3.8.1: the suggestion shown on the page is the original line corrected, strings intact.
+    fixpage = browser.new_page(viewport={"width":1320,"height":930})
+    fixpage.goto(url)
+    fixpage.click("#paste")
+    fixpage.select_option("#language", value="jsx")
+    fixpage.fill("#code", 'const n = ["10", "20"].map(parseInt);\n')
+    fixpage.click("#run")
+    fixpage.wait_for_selector(".note")
+    fixpage.locator(".note", has_text="parseInt receives the index").first.click()
+    fixpage.wait_for_selector(".patch")
+    assert fixpage.inner_text(".patch").strip() == 'const n = ["10", "20"].map(s => parseInt(s, 10));', fixpage.inner_text(".patch")
     browser.close()
+    print("Suggested correction from the original line,", end=" ")
     print("Demo, filters, ideas, dismissal, feedback, explanations, workspace identity, TypeScript syntax and control flow, persistence, paste, syntax errors, narrow screen, file selection, clear and a parser that fails to load passed.")
 server.shutdown()

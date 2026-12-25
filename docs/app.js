@@ -163,7 +163,7 @@ function detail(panel,n){
   if(n.why){const w=el('p','why');w.append(el('b','','Why it matters. '),n.why);body.append(w)}
   if(n.ml && n.falseAlarms){
     const f=n.falseAlarms, rate=f.count?'about '+f.count+' in '+f.of.toLocaleString():'none of '+f.of.toLocaleString()
-    body.append(el('p','evidence','Model evidence: '+rate+' correct calls from projects the model never trained on scored this high. It reads names only, so check the meaning.'))
+    body.append(el('p','evidence','Model evidence: '+rate+' argument pairs from correct calls, in projects the model never trained on, scored this high. It reads names only, so check the meaning.'))
   }
   const moved=reasons.get(n)
   if(moved?.reason){

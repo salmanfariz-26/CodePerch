@@ -6,7 +6,7 @@ The machine-learning part of CodePerch is one small model: it flags calls whose 
 - [Datasets](DATASETS.md): sources, licences, splits and leakage controls
 - [Benchmark report](BENCHMARKS.md): accuracy of the static checks against ground truth, speed and size
 
-**Short version.** Trained on real Java and Python code and real swap fixes from ManySStuBs4J and PySStuBs. Scored on 120 real bugs, each by a model that never saw its project, it catches 47 (39%) while flagging about 1 in 1,000 correct calls. The v0.2 model caught 30 (25%) at a stricter 0.03%. At that stricter budget the two are about equal. It reads names only.
+**Short version.** Trained on real Java and Python code and real swap fixes from ManySStuBs4J and PySStuBs. Scored on 120 real bugs, each by a model that never saw its project, it catches 47 (39%) while flagging about 1 in 1,000 argument pairs from correct calls (about 1 in 400 whole calls). The v0.2 model caught 30 (25%) at a stricter 0.03%. At that stricter budget the two are about equal. It reads names only.
 
 ## Layout
 

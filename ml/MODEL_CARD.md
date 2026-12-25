@@ -6,7 +6,7 @@ Given a call to a function whose definition is in view, the model scores each pa
 
 - **Languages:** JavaScript, TypeScript, Python, Java. Calls with 2 to 6 arguments, at most 6 pairs per call.
 - **Where it runs:** in the browser's Web Worker, in Node, and in JavaScriptCore inside the Mac app. Same file, `docs/model.js`, everywhere.
-- **Output in the app:** certainty is always *Possible*. Severity is high when, on held-out projects, fewer than 1 in 2,000 correct calls scored as high.
+- **Output in the app:** certainty is always *Possible*. Severity is high when, on held-out projects, fewer than 1 in 2,000 argument pairs from correct calls scored as high.
 
 ## Architecture
 
@@ -16,7 +16,7 @@ Given a call to a function whose definition is in view, the model scores each pa
 | Features | 20 hand-built name-similarity features (token Dice, character-trigram Dice, prefix match, direct vs crossed alignment, arity). Listed in `docs/model.js` and `ml/pipeline/names.py` |
 | Size | 3,625 bytes of JSON (weights, threshold, calibration, false-alarm table) |
 | Inference | About 10 µs per argument pair for features plus score, in Node on an Apple M5 |
-| Threshold | 0.997034, set on validation for a 0.1% false-alarm rate on correct calls |
+| Threshold | 0.997034, set on validation for a 0.1% false-alarm rate on argument pairs from correct calls |
 | Training time | 1.6 s for all five candidate models together, on CPU |
 
 ## Training data
@@ -47,7 +47,7 @@ All numbers below come from `ml/results/metrics.json`, written by `train_models.
 
 **Real bugs, grouped 5-fold cross-validation** (each of 120 bugs scored by a model that never saw its project; 95% Wilson intervals):
 
-| Model | Bugs caught | Recall | Fixes flagged (of 120) | False alarms on 68,096 correct calls |
+| Model | Bugs caught | Recall | Fixes flagged (of 120) | False alarms on 68,096 correct argument pairs |
 | --- | --- | --- | --- | --- |
 | A v0.2 as shipped | 30 | 25.0% [18.1, 33.4] | 10 | 0.034% |
 | B old features, retrained | 33 | 27.5% [20.3, 36.1] | 9 | 0.07% |
@@ -64,11 +64,11 @@ All numbers below come from `ml/results/metrics.json`, written by `train_models.
 | 0.2% | 41.7% | 47.5% | 48.3% | 49.2% |
 | 0.5% | 52.5% | 58.3% | 60.0% | 60.0% |
 
-At v0.2's own operating point (about 0.03% false alarms), the new model catches 27.5% against 25%: the intervals overlap, so this is no clear gain. The gain comes from running at 0.1%, where it catches 39% of real swaps while flagging about 1 in 1,000 correct calls. v0.2 at threshold 0.83 could not be moved there without retraining, and it also could not read Java or calls with more than two arguments.
+At v0.2's own operating point (about 0.03% false alarms), the new model catches 27.5% against 25%: the intervals overlap, so this is no clear gain. The gain comes from running at 0.1%, where it catches 39% of real swaps while flagging about 1 in 1,000 correct argument pairs. v0.2 at threshold 0.83 could not be moved there without retraining, and it also could not read Java or calls with more than two arguments.
 
 **Fixed test split** (read once): 4 of 9 real bugs caught (v0.2: 3 of 9), 0 of 9 fixes flagged, precision 1.0, F1 0.615, AUC 0.963; correct-call false-alarm rate 0.04%; synthetic swaps recall 39.1% at precision 0.999. With 9 bugs this split is a sanity check, not an estimate.
 
-**Calibration.** Platt scaling on validation (a = 0.898, b = 0.040): expected calibration error on test 0.0071 before, 0.0040 after; Brier 0.081. Because these probabilities are computed on balanced pairs, a score at the threshold reads as about 99.7%, which overstates how often a flagged call is really wrong in normal code. The app therefore shows the empirical false-alarm count instead ("about 5 in 21,269 correct calls from projects the model never trained on scored this high").
+**Calibration.** Platt scaling on validation (a = 0.898, b = 0.040): expected calibration error on test 0.0071 before, 0.0040 after; Brier 0.081. Because these probabilities are computed on balanced pairs, a score at the threshold reads as about 99.7%, which overstates how often a flagged call is really wrong in normal code. The app therefore shows the empirical false-alarm count instead ("about 5 in 21,269 correct argument pairs from projects the model never trained on scored this high").
 
 **Earlier synthetic set.** On the 30 hand-written v0.2 regression pairs (`ml/evaluate.mjs`), the new model catches 19 of 30 swaps with 0 false alarms; v0.2 caught 24 of 30. Most misses score 0.995 to 0.996, just below the threshold, on pairs whose two parameter names share many letters (`latitude`/`longitude`).
 
@@ -127,7 +127,7 @@ At 0.1%, against D on the same bugs (seed 33): F catches 3 that D misses and mis
 
 **Pair level** (116 real bugs left after cleaning, 67,026 correct pairs, target 0.1%):
 
-| Model | Bugs caught (mean of 3 seeds) | Range | Measured false-alarm rate |
+| Model | Bugs caught (mean of 3 seeds) | Range | Measured false-alarm rate (argument pairs) |
 | --- | --- | --- | --- |
 | 3.3 architecture (shipped) | 55.3 of 116 (48%) | 55 to 56 | 0.109% |
 | Declared types and type-aware swaps (3.8) | 55.0 of 116 (47%) | 53 to 57 | 0.101% |
