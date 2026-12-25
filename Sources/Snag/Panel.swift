@@ -35,10 +35,22 @@ extension Kind {
     }
   }
 }
+// The Snag mark (docs/mark.svg): a 4 x 4 grid with one cell turned out of place.
 struct Mark: View {
+  static let odd = Color(red: 0.95, green: 0.72, blue: 0.02)
   var body: some View {
-    Image(systemName: "bird.fill").font(.system(size: 17, weight: .bold)).foregroundStyle(Color.ink)
-      .frame(width: 31, height: 31).background(Color.aqua, in: RoundedRectangle(cornerRadius: 10))
+    Canvas { ctx, size in
+      let u = size.width / 48
+      for r in 0..<4 { for c in 0..<4 where !(r == 1 && c == 2) {
+        let cell = CGRect(x: (5.5 + Double(c) * 10) * u, y: (5.5 + Double(r) * 10) * u, width: 7 * u, height: 7 * u)
+        ctx.fill(Path(roundedRect: cell, cornerRadius: 1.6 * u), with: .color(.aqua))
+      } }
+      var turned = ctx
+      turned.translateBy(x: 29 * u, y: 19 * u)
+      turned.rotate(by: .degrees(14))
+      turned.fill(Path(roundedRect: CGRect(x: -4 * u, y: -4 * u, width: 8 * u, height: 8 * u), cornerRadius: 1.8 * u), with: .color(Mark.odd))
+    }
+    .frame(width: 31, height: 31).accessibilityHidden(true)
   }
 }
 struct Click: ButtonStyle {

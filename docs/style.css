@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-:root{color-scheme:light;--ink:#1d2425;--sub:#626c71;--line:#e1e3e1;--accent:#d94e18;--mint:#12745c;--mono:ui-monospace,'SFMono-Regular',Consolas,monospace}
+:root{color-scheme:light;--ink:#1d2425;--sub:#626c71;--line:#e1e3e1;--accent:#1e6b4f;--mint:#12745c;--mono:ui-monospace,'SFMono-Regular',Consolas,monospace}
 body{margin:0;background:#f6f7f5;color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
 [hidden]{display:none!important}
 .wrap{width:min(1160px,92%);margin:auto}
@@ -41,7 +41,7 @@ aside,article{background:#fff;border:1px solid var(--line);border-radius:17px;bo
 .tabs button[aria-pressed=true] span{background:#ffe9dc;color:#a03b15}
 .filter{position:relative;margin-left:auto;padding:5px;color:var(--sub)}
 .filter select{position:absolute;inset:0;width:100%;opacity:0}
-.filter:focus-within,.filter.active{background:#ffe9dc;border-radius:6px;color:var(--accent)}
+.filter:focus-within,.filter.active{background:#e3f0e9;border-radius:6px;color:var(--accent)}
 #list{max-height:530px;overflow:auto;padding:8px}
 .note{padding:14px 12px;width:100%;height:auto;border:1px solid transparent;text-align:left;justify-content:start;gap:12px;min-height:78px;white-space:normal}
 .note[aria-current=true]{background:#fff4ed;border-color:#ffd8c1}

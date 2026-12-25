@@ -63,9 +63,7 @@ final class FloatingPanel: NSPanel {
     }
     if !testing {
       bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-      bar.button?.image = NSImage(
-        systemSymbolName: "chevron.left.forwardslash.chevron.right",
-        accessibilityDescription: "Snag")
+      bar.button?.image = Self.menuBarMark()
       bar.button?.toolTip = "Snag · Show or hide review"
       bar.button?.target = self
       bar.button?.action = #selector(toggle)
@@ -103,6 +101,31 @@ final class FloatingPanel: NSPanel {
       }
     }
   }
+  // The Snag mark as a one-colour template image, so the menu bar tints it for light and dark.
+  // Without colour the turned cell is drawn as an outline, so it still stands out at menu bar size.
+  static func menuBarMark() -> NSImage {
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+      let u = 18.0 / 48
+      NSColor.black.setFill()
+      for r in 0..<4 { for c in 0..<4 where !(r == 1 && c == 2) {
+        NSBezierPath(roundedRect: NSRect(x: (5.5 + Double(c) * 10) * u, y: (5.5 + Double(r) * 10) * u, width: 7 * u, height: 7 * u),
+          xRadius: 1.6 * u, yRadius: 1.6 * u).fill()
+      } }
+      let turn = NSAffineTransform()
+      turn.translateX(by: 29 * u, yBy: 19 * u)
+      turn.rotate(byDegrees: 14)
+      let odd = NSBezierPath(roundedRect: NSRect(x: -4.3 * u, y: -4.3 * u, width: 8.6 * u, height: 8.6 * u), xRadius: 1.8 * u, yRadius: 1.8 * u)
+      odd.transform(using: turn as AffineTransform)
+      NSColor.black.setStroke()
+      odd.lineWidth = 2.6 * u
+      odd.stroke()
+      return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "Snag"
+    return image
+  }
+
   @objc func toggle(_ sender: Any) {
     if panel.isVisible { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
   }
