@@ -4,6 +4,8 @@
 
 **Renamed from CodePerch to Snag.** The site moves to https://salmanfariz-26.github.io/Snag/ and the Mac app to Snag.app. Saved feedback in the browser is kept; the Mac app's saved preferences start fresh because its bundle identifier changed.
 
+**New mark.** A 4 by 4 grid with one cell turned out of place replaces the bird in the site header, the browser tab icon, the Mac panel and the menu bar (drawn in one colour there, with the odd cell as an outline). The site's accent colour moves from orange to the mark's green.
+
 Three detection fixes. Each has a regression test that fails on 3.8.1.
 
 - **Constant HTML before a closing brace.** `if (el) { el.innerHTML = "<b>x</b>"; }` was reported as "HTML built from a variable" because the line didn't end right after the string. A fixed string followed only by `;`, `}` or `)` is now treated as constant; a variable or a built string is still reported.
