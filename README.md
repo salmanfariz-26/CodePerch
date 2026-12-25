@@ -1,8 +1,10 @@
-# Snag
+# <img src="docs/mark.svg" alt="" width="36" height="36" align="top"> Snag
 
 [**Open Snag in your browser →**](https://salmanfariz-26.github.io/Snag/)
 
 Review saved code or paste a snippet. See the exact line, why it matters and what to try next. A small trained model and local checks run on your device without an account, API key, GPU or Ollama installation.
+
+Snag was called CodePerch until version 3.8.2. The old repository link redirects here; the old site link (`/CodePerch/`) no longer works. If you used the Mac app before, its preferences start fresh under the new name. Browser feedback and dismissed findings are kept.
 
 ## Browser edition
 
@@ -54,7 +56,7 @@ This builds and opens an ad hoc signed app at `dist/Snag.app`. Later, open that 
 1. Select **Try the sample cart**. The short TypeScript fixture contains an empty catch, a placeholder, a full sort for one item and an index key.
 2. Use the arrows to step through findings. Click **Open line** to jump to VS Code, or the folder icon to reveal the file in Finder. Copy or dismiss a note without editing your code.
 3. Choose your own source folder. Local checks run every four seconds while **Watching** is on. Save a change to see updated notes. Click Watching to pause and the refresh icon for one scan.
-4. Drag the header to move the panel. Collapse it to see the newest finding while you work. The close button hides the panel. Use the code icon in the menu bar to bring it back. The menu includes Stop reviewing and Quit.
+4. Drag the header to move the panel. Collapse it to see the newest finding while you work. The close button hides the panel. Use the Snag icon in the menu bar (a small grid with one cell turned) to bring it back. The menu includes Stop reviewing and Quit.
 
 ### Optional AI review
 
