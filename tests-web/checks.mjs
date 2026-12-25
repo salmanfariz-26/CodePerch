@@ -676,7 +676,8 @@ check('suggested corrections and scoped built-ins (3.8.1 release)', () => {
   const loop = (header, body = 'sum += a[i]') => 'export function total(a) {\n  let sum = 0\n  ' + header + '\n    ' + body + '\n  return sum\n}\n'
   const run = (text, a) => new Function(text.replace('export ', '') + '\nreturn total')()(a)
   for (const header of ['for (let i = a.length; i > 0; --i)', 'for (let i = a.length; i >= 0; i--)', 'for (let i = a.length; i !== 0; i--)', 'for (let i = a.length; 0 < i; i -= 1)',
-    'for (let i = a.length; i >= 1; i = i - 1)', 'for (let i = a.length; i; i--)', 'for (let i = a.length; i > -1; --i)']) {
+    'for (let i = a.length; i >= 1; i = i - 1)', 'for (let i = a.length; i; i--)', 'for (let i = a.length; i > -1; --i)',
+    'for (let i = a.length; i >= -1; --i)', 'for (let i = a.length; i !== -2; --i)']) {
     const text = loop(header), n = review([{path: 'a.js', text}]).notes.find(x => x.rule === 'index-past-end')
     assert.ok(n && n.line === 3 && n.suggestion, header)
     const lines = text.split('\n'); lines[2] = n.suggestion
@@ -725,6 +726,8 @@ check('final correction pass: NaN operands, forward loops, Q names (3.8.1)', () 
   // [params, expression, expected suggestion, [args, expected result of the corrected line]...]
   const nanCases = [
     ['x, y', 'x + y === NaN', '  return Number.isNaN(x + y)', [[[1, 2], false], [[1, NaN], true], [[Infinity, -Infinity], true]]],
+    ['x, y', '(x, y) === NaN', '  return Number.isNaN((x, y))', [[[1, NaN], true], [[NaN, 1], false]]],
+    ['x, y', 'NaN !== (x, y)', '  return !Number.isNaN((x, y))', [[[1, NaN], false], [[NaN, 1], true]]],
     ['x, y', 'NaN == x * y - 1', '  return Number.isNaN(x * y - 1)', [[[2, 3], false], [[NaN, 1], true]]],
     ['x', 'x !== NaN', '  return !Number.isNaN(x)', [[[1], true], [[NaN], false]]],
     ['x', 'NaN != -x', '  return !Number.isNaN(-x)', [[[4], true], [[NaN], false]]],
@@ -776,6 +779,19 @@ check('final correction pass: NaN operands, forward loops, Q names (3.8.1)', () 
   assert.equal(notes('a.py', 'def f(x):\n    if x == "a" and x == "b":\n        return 1\n', 'Condition is always false').length, 1)
   assert.equal(notes('a.js', 'export function f(el, Q) {\n  el.innerHTML = Q;\n}\n', 'HTML built from a variable').length, 1)
   assert.equal(notes('a.js', 'export function f(el) {\n  el.innerHTML = "<b>fixed</b>";\n}\n', 'HTML built from a variable').length, 0)
+})
+check('unsafe source edits keep the warning without a replacement', () => {
+  const nan = text => findings('a.js', text).filter(n => n.title === 'Comparison with NaN')
+  const scoped = nan('export function f(Number, x) { return x === NaN }\nexport const g = x => x === NaN')
+  assert.deepEqual(scoped.map(n => n.suggestion), ['', 'export const g = x => Number.isNaN(x)'])
+  assert.match(scoped[0].action, /local Number/)
+  assert.deepEqual(nan('import Number from "./num.js"\nexport const f = x => NaN != x').map(n => n.suggestion), [''])
+  for (const expr of ['x /* keep */ === NaN', 'NaN !== /* keep */ x']) {
+    assert.deepEqual(nan('export const f = x => ' + expr).map(n => n.suggestion), [''])
+  }
+  assert.equal(nan('export const f = x => x !== NaN /* keep */')[0].suggestion, 'export const f = x => !Number.isNaN(x) /* keep */')
+  const loop = 'export function f(a) { for (let i = a.length; /* keep */ i > 0; --i) log(a[i]) }'
+  assert.deepEqual(findings('a.js', loop).filter(n => n.rule === 'index-past-end').map(n => n.suggestion), [''])
 })
 check('robust on hostile input', () => {
   const long = 'x = ' + ' '.repeat(15000) + '\n' + 'y'.repeat(1700) + '(\n'
