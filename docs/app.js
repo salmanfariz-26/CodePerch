@@ -46,11 +46,48 @@ const explain={confirmed:'The language or runtime rejects this. It is not a matt
   possible:'Worth a look. Context this review cannot see may make it fine.'}
 // Dismissals persist in this browser only, as hashes of file, rule and line text.
 const digest=t=>{let h=0x811c9dc5;for(let i=0;i<t.length;i++)h=Math.imul(h^t.charCodeAt(i),0x01000193);return (h>>>0).toString(36)}
-function stored(){try{return new Set(JSON.parse(localStorage.getItem('perch-dismissed')||'[]'))}catch{return new Set()}}
-function persist(){try{localStorage.setItem('perch-dismissed',JSON.stringify([...muted].slice(-2000)))}catch{}}
+// Dismissals are kept per workspace: the workspace id (random per folder, 'demo', or a session id)
+// plus the finding's fingerprint hash (file, rule, enclosing function, code, occurrence). Session
+// workspaces (pasted code, selected files) are never saved, so a dismissal there can't reach another
+// project. Older keys had no workspace and could belong to any project, so they are not carried over.
+function stored(){try{localStorage.removeItem('perch-dismissed');localStorage.removeItem('perch-dismissed-v2');return new Set(JSON.parse(localStorage.getItem('perch-dismissed-v3')||'[]'))}catch{return new Set()}}
+function persist(){try{localStorage.setItem('perch-dismissed-v3',JSON.stringify([...muted].filter(k=>!k.startsWith(PerchFeedback.SESSION)).slice(-2000)))}catch{}}
 let handle=null, cache=new Map(), epoch=0, worker, busy=false, paused=false, pip=null
 let notes=[], sources=[], muted=stored(), ideas=false, active='', visible=[], request=0
-const key=n=>digest(JSON.stringify([n.path,n.title,(n.code||'').trim()]))
+// Feedback stays in this browser: rule names, counts and fingerprint hashes, never code (docs/feedback.js).
+let prefs=PerchFeedback.load((()=>{try{return localStorage.getItem('perch-feedback-v1')}catch{return null}})())
+function keep(){try{localStorage.setItem('perch-feedback-v1',PerchFeedback.save(prefs))}catch{}}
+// Workspace identity for hidden rules. A folder opened through the folder picker gets a random id,
+// kept with its handle in IndexedDB and matched again with isSameEntry, so two folders called "src"
+// never share settings and no path is stored. Pasted code, selected files and folders read through
+// the file input have no durable identity: they get a session id, which feedback.js never saves.
+const uid=()=>crypto.randomUUID?crypto.randomUUID():[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('')
+let workspace=PerchFeedback.SESSION+uid(), reasons=new Map()
+const project=()=>workspace
+function folderStore(){
+  return new Promise((ok,no)=>{
+    const r=indexedDB.open('perch-workspaces',1)
+    r.onupgradeneeded=()=>r.result.createObjectStore('folders',{keyPath:'id'})
+    r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)
+  })
+}
+const ask=q=>new Promise((ok,no)=>{q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})
+async function folderId(dir){
+  const db=await folderStore()
+  try{
+    const known=await ask(db.transaction('folders').objectStore('folders').getAll())
+    let id=null
+    for(const f of known) if(await f.handle.isSameEntry(dir).catch(()=>false)){id=f.id;break}
+    const store=db.transaction('folders','readwrite').objectStore('folders')
+    id=id||'folder:'+uid()
+    store.put({id,handle:dir,used:Date.now()})
+    // Keep the 100 most recently used folders.
+    for(const f of known.sort((a,b)=>b.used-a.used).slice(99)) if(f.id!==id) store.delete(f.id)
+    return id
+  }finally{db.close()}
+}
+const key=n=>n.id||digest(JSON.stringify([n.path,n.line,n.title]))  // selection and navigation
+const mark=n=>project()+'\u0001'+(n.fingerprint||key(n))  // dismissal, scoped to this workspace
 function notice(message=''){$('notice').textContent=message;$('notice').hidden=!message}
 function navigate(dir){
   if(!visible.length)return
@@ -59,16 +96,21 @@ function navigate(dir){
   document.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'})
 }
 function render(){
-  const remaining=notes.filter(n=>!muted.has(key(n)))
+  const base=notes.filter(n=>!muted.has(mark(n)))
+  const remaining=PerchFeedback.apply(prefs,base,project()).notes
   const count=remaining.filter(n=>n.kind==='Feature').length
   $('ideas').querySelector('span').textContent=count
   $('issues').querySelector('span').textContent=remaining.length-count
   $('ideas').setAttribute('aria-pressed',ideas);$('issues').setAttribute('aria-pressed',!ideas)
   $('filter').parentElement.hidden=ideas
   $('filter').parentElement.classList.toggle('active',$('filter').selectedIndex>0)
-  visible=remaining.filter(n=>ideas?n.kind==='Feature':n.kind!=='Feature' &&
+  const shown=n=>ideas?n.kind==='Feature':n.kind!=='Feature' &&
     (!$('filter').selectedIndex || $('filter').value===n.kind || ($('filter').value==='ML only' && n.ml) ||
-     ($('filter').value==='Confirmed only' && n.certainty==='confirmed')))
+     ($('filter').value==='Confirmed only' && n.certainty==='confirmed'))
+  visible=remaining.filter(shown)
+  // Movement is explained against the engine's order of exactly the findings on screen.
+  const kept=new Set(remaining), why=PerchFeedback.explain(prefs,base.filter(n=>kept.has(n)&&shown(n)),visible)
+  reasons=new Map(visible.map((n,i)=>[n,why[i]]))
   const current=visible.find(n=>key(n)===active)||visible[0]
   active=current?key(current):''
   const list=$('list'), scroll=list.scrollTop
@@ -77,7 +119,7 @@ function render(){
     const color=colors[n.kind]
     const b=el('button','note'), glyph=el('span','glyph '+color), text=el('div')
     glyph.append(icon(color,18))
-    text.append(el('strong','',n.title),el('small','',n.path.split('/').pop()+' · '+n.line+(n.certainty&&n.kind!=='Feature'?' · '+certainty[n.certainty]:'')))
+    text.append(el('strong','',n.title),el('small','',n.path.split('/').pop()+' · '+n.line+(n.certainty&&n.kind!=='Feature'?' · '+certainty[n.certainty]:'')+(reasons.get(n)?.demoted?' · Lower for you':'')))
     b.append(glyph,text)
     if(n.ml)b.append(el('span','machine','ML'))
     b.setAttribute('aria-current',n===current)
@@ -87,7 +129,7 @@ function render(){
   list.scrollTop=scroll
   const hidden=notes.length-remaining.length
   $('restore').hidden=!hidden
-  $('restore').textContent='Restore dismissed ('+hidden+')'
+  $('restore').textContent='Show hidden findings ('+hidden+')'
   detail($('detail'),current)
   if(pip && !pip.closed) detail(pip.document.querySelector('article'),current)
 }
@@ -121,7 +163,12 @@ function detail(panel,n){
   if(n.why){const w=el('p','why');w.append(el('b','','Why it matters. '),n.why);body.append(w)}
   if(n.ml && n.falseAlarms){
     const f=n.falseAlarms, rate=f.count?'about '+f.count+' in '+f.of.toLocaleString():'none of '+f.of.toLocaleString()
-    body.append(el('p','evidence','Model evidence: '+rate+' correct calls from projects the model never trained on scored this high. It reads names only, so check the meaning.'))
+    body.append(el('p','evidence','Model evidence: '+rate+' argument pairs from correct calls, in projects the model never trained on, scored this high. It reads names only, so check the meaning.'))
+  }
+  const moved=reasons.get(n)
+  if(moved?.reason){
+    const p=el('p','personal',moved.reason+' '), how=el('button','link','Your feedback')
+    how.onclick=openPrefs;p.append(how);body.append(p)
   }
   const src=el('div','source')
   const lines=sources.find(s=>s.path===n.path).text.split(/\r\n?|\n/)
@@ -148,8 +195,64 @@ function detail(panel,n){
   if(n.suggestion)body.append(el('div','patch',n.suggestion))
   const bottom=el('div','bottom'), tools=el('div','tools')
   tools.append(button('Previous','left',()=>navigate(-1),true),el('span','',(visible.indexOf(n)+1)+' of '+visible.length),button('Next','right',()=>navigate(1),true))
-  bottom.append(button('Dismiss','close',()=>{muted.add(key(n));persist();render()}),tools)
+  bottom.append(verdicts(n),tools)
   panel.append(head,body,bottom)
+}
+// Helpful / Not correct / Intended, plus hiding one finding or the whole rule in this project.
+function verdicts(n){
+  const box=el('div','verdicts'), chosen=PerchFeedback.verdictOf(prefs,n), pinned=PerchFeedback.exempt(n)
+  box.setAttribute('role','group');box.setAttribute('aria-label','Feedback on this finding')
+  for(const [v,label] of [['helpful','Helpful'],['incorrect','Not correct'],['intentional','Intended']]){
+    const b=el('button','verdict '+v,label)
+    b.setAttribute('aria-pressed',chosen===v)
+    b.title=pinned?'Saved. Confirmed and high-severity findings keep their place whatever the feedback.':'Saved in this browser. Changes how findings from this rule are ranked.'
+    b.onclick=()=>{prefs=PerchFeedback.record(prefs,n,chosen===v?null:v);keep();render()}
+    box.append(b)
+  }
+  const wrap=el('div','hide'), toggle=el('button','verdict','Hide'), menu=el('div','hide-menu')
+  toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-haspopup','true');menu.hidden=true
+  const close=()=>{menu.hidden=true;toggle.setAttribute('aria-expanded','false')}
+  toggle.onclick=e=>{e.stopPropagation();menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',!menu.hidden);if(!menu.hidden)menu.querySelector('button').focus()}
+  const one=el('button','','Hide this one');one.onclick=()=>{muted.add(mark(n));persist();render()}
+  const lasting=!project().startsWith(PerchFeedback.SESSION)
+  const rule=el('button','',pinned?'This rule can\u2019t be hidden':lasting?'Hide this rule in this project':'Hide this rule until you close this page')
+  rule.disabled=pinned
+  if(pinned)rule.title='Confirmed and high-severity findings are always shown.'
+  rule.onclick=()=>{prefs=PerchFeedback.hideRule(prefs,project(),n.rule||n.title);keep();render()}
+  menu.append(one,rule)
+  menu.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();close();toggle.focus()}}
+  menu.addEventListener('focusout',e=>{if(!wrap.contains(e.relatedTarget))close()})
+  wrap.append(toggle,menu);box.append(wrap)
+  return box
+}
+function openPrefs(){
+  const s=PerchFeedback.summary(prefs), list=$('learned'), hiddenHere=s.hiddenRules[project()]||[]
+  list.replaceChildren()
+  if(project().startsWith(PerchFeedback.SESSION))list.append(el('p','quiet-note','Pasted code and selected files have no lasting project identity, so rules hidden here are forgotten when you close this page. Open a folder with Open folder to keep them.'))
+  if(!s.rules.length&&!hiddenHere.length){list.append(el('p','quiet-note','No feedback yet. Mark a finding Helpful, Not correct or Intended and it shows up here.'))}
+  if(s.rules.length){
+    const t=el('table'), head=el('tr')
+    for(const h of ['Rule','Helpful','Not correct','Intended'])head.append(el('th','',h))
+    t.append(head)
+    for(const r of s.rules.slice(0,12)){const row=el('tr');row.append(el('td','',r.rule),el('td','',String(r.helpful)),el('td','',String(r.incorrect)),el('td','',String(r.intentional)));t.append(row)}
+    list.append(t)
+  }
+  if(hiddenHere.length){
+    list.append(el('h3','',project().startsWith(PerchFeedback.SESSION)?'Hidden until you close this page':'Hidden in this project'))
+    for(const r of hiddenHere){
+      const row=el('div','row'), show=el('button','','Show again')
+      show.onclick=()=>{prefs=PerchFeedback.hideRule(prefs,project(),r,false);keep();render();openPrefs()}
+      row.append(el('span','',r),show);list.append(row)
+    }
+  }
+  const reset=$('forget');reset.textContent='Reset learned preferences';reset.dataset.armed=''
+  if(!$('prefs').open)$('prefs').showModal()
+}
+$('forget').onclick=()=>{
+  const b=$('forget')
+  if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Reset now? This can\u2019t be undone';return}
+  prefs=PerchFeedback.empty();keep();render();openPrefs()
+  $('prefs-status').textContent='Learned preferences were reset. Findings are back in the original order.'
 }
 function watchLabel(){
   $('watch').hidden=!handle
@@ -159,6 +262,7 @@ function watchLabel(){
 function reset(name, demo=false){
   // A new workspace keeps the worker (and its loaded scripts) but empties its file cache.
   epoch++;handle=null;busy=false;paused=false
+  workspace=demo?'demo':PerchFeedback.SESSION+uid()
   cache.clear();sources=[];notes=[];active='';ideas=false;worker?.postMessage({type:'reset'})
   $('filter').selectedIndex=0;$('name').textContent=name;$('sample').hidden=!demo
   $('code').value='';$('metrics').textContent='Reading locally…'
@@ -183,8 +287,10 @@ function analyze(input,skipped=0,partial=false){
     const count=[...files.values()].reduce((sum,l)=>sum+l.length,0)
     $('metrics').textContent=[input.length+(input.length===1?' file':' files'),count.toLocaleString()+' lines',
       (data.elapsed<1?'<1':Math.round(data.elapsed))+' ms analysis',data.project&&data.project.resolved?data.project.resolved.toLocaleString()+(data.project.resolved===1?' import':' imports')+' linked':'',data.reused?data.reused+' unchanged':'',skipped?skipped+' skipped':''].filter(Boolean).join('  ·  ')
+    const scripts=input.some(s=>/\.(?:[mc]?js|jsx|tsx?)$/i.test(s.path))
     notice(partial||data.limited?'Partial review. A scan limit was reached. Choose a smaller folder.':
-      !input.length?'No supported source files could be read. See How it works for limits and exclusions.':'')
+      !input.length?'No supported source files could be read. See How it works for limits and exclusions.':
+      scripts&&!data.tree?'The JavaScript and TypeScript parser didn\'t load, so syntax errors and code-flow checks were skipped for those files. Reload the page to try again.':'')
     render()
   }
   worker.postMessage({id,sources:input})
@@ -207,6 +313,8 @@ $('open').onclick=async()=>{
   try{
     const dir=await window.showDirectoryPicker({mode:'read'})
     reset(dir.name);handle=dir;watchLabel();load(dir,'watch')
+    const token=epoch
+    folderId(dir).then(id=>{if(epoch===token){workspace=id;render()}}).catch(()=>{})  // stays session-scoped if storage fails
   }catch(e){if(e.name!=='AbortError')$('folder').click()}
 }
 $('watch').onclick=()=>{paused=!paused;watchLabel();if(!paused&&!busy)load(handle,'watch',true)}
@@ -238,20 +346,28 @@ $('code').oninput=()=>$('code').setCustomValidity('')
 $('input').onclose=()=>{$('code').value='';$('code').setCustomValidity('')}
 $('files').onclick=()=>$('upload').click()
 $('more').onclick=()=>{$('menu').hidden=!$('menu').hidden;$('more').setAttribute('aria-expanded',!$('menu').hidden)}
-document.addEventListener('click',e=>{if(!$('more').contains(e.target)&&!$('menu').hidden)$('more').click()})
+document.addEventListener('click',e=>{
+  if(!$('more').contains(e.target)&&!$('menu').hidden)$('more').click()
+  for(const m of document.querySelectorAll('.hide-menu:not([hidden])'))if(!m.parentElement.contains(e.target)){m.hidden=true;m.previousSibling.setAttribute('aria-expanded','false')}
+})
 $('clear').onclick=()=>{reset('New review');$('metrics').textContent='No files selected'}
 $('try').onclick=()=>{reset('Checkout demo',true);analyze(sample)}
 $('issues').onclick=()=>{ideas=false;render()}
 $('ideas').onclick=()=>{ideas=true;render()}
 $('filter').onchange=render
 $('restore').onclick=()=>{
-  const ids=new Set(notes.map(key));for(const k of [...muted])if(ids.has(k))muted.delete(k)
-  persist();render()
+  const ids=new Set(notes.map(mark));for(const k of [...muted])if(ids.has(k))muted.delete(k)
+  persist()
+  // Rules hidden in this project come back too.
+  if(prefs.hiddenRules[project()]){prefs={...prefs,hiddenRules:{...prefs.hiddenRules}};delete prefs.hiddenRules[project()];keep()}
+  render()
 }
+$('learn').onclick=()=>{$('more').click();$('prefs-status').textContent='';openPrefs()}
 $('about').onclick=$('how').onclick=()=>$('info').showModal()
 for(const close of document.querySelectorAll('.close'))close.onclick=()=>close.closest('dialog').close()
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!$('menu').hidden)$('more').click()
+  if(e.key==='Escape')for(const m of document.querySelectorAll('.hide-menu:not([hidden])'))m.hidden=true
   if(document.querySelector('dialog[open]')||e.target.tagName==='SELECT')return
   if(e.key==='ArrowLeft')navigate(-1)
   if(e.key==='ArrowRight')navigate(1)

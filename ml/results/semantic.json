@@ -1,0 +1,117 @@
+{
+ "clean": {
+  "void-result": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 0
+  },
+  "constant-comparison": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 0
+  },
+  "uninitialized": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 0
+  },
+  "null-dereference": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 1
+  },
+  "promise-misuse": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 0
+  },
+  "unreachable-code": {
+   "agree": 1,
+   "ours_only": 0,
+   "ts_only": 0
+  },
+  "missing-return": {
+   "agree": 0,
+   "ours_only": 0,
+   "ts_only": 1
+  }
+ },
+ "injected": {
+  "unreachable": {
+   "confirmed_by_typescript": 200,
+   "found": 200,
+   "same_line": 200,
+   "rejected": 0,
+   "recall_same_line": 1
+  },
+  "missing-return": {
+   "confirmed_by_typescript": 126,
+   "found": 103,
+   "same_line": 103,
+   "rejected": 131,
+   "recall_same_line": 0.817
+  },
+  "syntax": {
+   "confirmed_by_typescript": 200,
+   "found": 200,
+   "same_line": 181,
+   "rejected": 7,
+   "recall_same_line": 0.905
+  },
+  "drop-await": {
+   "confirmed_by_typescript": 82,
+   "found": 43,
+   "same_line": 43,
+   "rejected": 276,
+   "recall_same_line": 0.524
+  },
+  "dead-store": {
+   "by_construction": 200,
+   "found": 181,
+   "same_line": 181,
+   "recall_same_line": 0.905
+  },
+  "void-result": {
+   "by_construction": 121,
+   "found": 121,
+   "same_line": 111,
+   "recall_same_line": 0.917
+  },
+  "null-init": {
+   "by_construction": 24,
+   "found": 24,
+   "same_line": 24,
+   "recall_same_line": 1
+  },
+  "no-init": {
+   "by_construction": 25,
+   "found": 25,
+   "same_line": 25,
+   "recall_same_line": 1
+  },
+  "past-end": {
+   "by_construction": 39,
+   "found": 39,
+   "same_line": 39,
+   "recall_same_line": 1
+  },
+  "precedence": {
+   "by_construction": 0,
+   "found": 0,
+   "same_line": 0,
+   "recall_same_line": 0
+  }
+ },
+ "syntax": {
+  "files": 466,
+  "ts_errors": 0,
+  "babel_errors": 0,
+  "babel_only": 0,
+  "ts_only": 0
+ },
+ "files": 466,
+ "lines": 108528,
+ "packages": 16,
+ "seconds": 86,
+ "our_ms_per_1000_lines": 10.04
+}

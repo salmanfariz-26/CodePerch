@@ -122,6 +122,7 @@ globalThis.PerchStructure = (() => {
     /^\s*(?:(?:public|private|protected|static|async|override|readonly|get|set)\s+)*\*?([\w$]+)\s*(?:<[^>]*>)?\([^;]*\)\s*(?::\s*[^{;]+)?\{\s*$/,
   ]
   const JAVA_FN = /^\s*(?:@\w+\s+)*(?:(?:public|private|protected|static|final|synchronized|abstract|default|native)\s+)*(?:<[^>]*>\s*)?(?:[\w$.]+(?:<[^;{}()]*>)?(?:\[\])*\s+)?([\w$]+)\s*\([^;]*\)\s*(?:throws\s+[\w$.,\s]+)?\{\s*$/
+  const opens = /\{\s*$/
   const NOT_FN = new Set('if for while switch catch return function new else do try synchronized with'.split(' '))
   function findFunctions(lines, lang, py, close) {
     const fns = []
@@ -130,6 +131,9 @@ globalThis.PerchStructure = (() => {
       if (lang === 'py') { const m = /^\s*(?:async\s+)?def\s+(\w+)/.exec(l); if (m) name = m[1] }
       else if (lang === 'java') { const m = JAVA_FN.exec(l); if (m && !NOT_FN.has(m[1]) && !/=|\bnew\b|\breturn\b/.test(l)) name = m[1] }
       else for (const re of JS_FN) {
+        // The second and third patterns end in "{": test that first, since on long lines that do not
+        // end in "{" the second one backtracks for a long time (hundreds of ms on one large file).
+        if (re !== JS_FN[0] && !opens.test(l)) continue
         const m = re.exec(l)
         if (m && !NOT_FN.has(m[1]) && !/^\s*(?:\}|else\b)/.test(l)) { name = m[1]; break }
       }
@@ -304,11 +308,17 @@ globalThis.PerchStructure = (() => {
       const code = r.slice(0, l.length)  // raw text without the comment, same columns
       const indentNow = l.match(/^\s*/)[0].length
       const text = (m, k) => code.slice(m.indices[k][0], m.indices[k][1]).trim()
+      // Suggestion: the original line with the connective inside match m replaced (found on the masked
+      // line, applied at the same columns of the raw line, so strings and comments are kept).
+      const swapJoin = (m, re, repl) => { const [s, e] = m.indices[0], c = re.exec(l.slice(s, e)); return c ? {line: r.slice(0, s + c.index) + repl + r.slice(s + c.index + c[0].length)} : '' }
 
       // Condition always true: x == 'a' or 'b'
-      const orConst = lang === 'py' ? /==\s*[^\s=]+\s+or\s+(?:Q\s*|-?\d+(?:\.\d+)?\b)(?=\s*(?:or\b|and\b|:|\)|$))/
-        : /[!=]==?\s*[^\s|&=]+\s*\|\|\s*(?:Q\s*|-?\d+(?:\.\d+)?\b)(?=\s*(?:\|\||&&|\)|$))/
-      if ((t.includes(' or ') || t.includes('||')) && /\b(?:if|elif|while)\b|\breturn\b|\?/.test(t) && orConst.test(t)) {
+      // A Q in the masked line is a string only where the original line has a quote at that column;
+      // otherwise it is a real name such as Q or Qty.
+      const isLiteral = (m, k) => !!m.indices[k] && (l[m.indices[k][0]] !== 'Q' || /["']/.test(r[m.indices[k][0]] || ''))
+      const orConst = lang === 'py' ? /==\s*[^\s=]+\s+or\s+(Q\s*|-?\d+(?:\.\d+)?\b)(?=\s*(?:or\b|and\b|:|\)|$))/dg
+        : /[!=]==?\s*[^\s|&=]+\s*\|\|\s*(Q\s*|-?\d+(?:\.\d+)?\b)(?=\s*(?:\|\||&&|\)|$))/dg
+      if ((t.includes(' or ') || t.includes('||')) && /\b(?:if|elif|while)\b|\breturn\b|\?/.test(t) && [...l.matchAll(orConst)].some(m => isLiteral(m, 1))) {
         const v = /([\w$.]+)\s*===?\s*/.exec(t)
         add(i, 'Logic', 'high', 'likely', 'Condition is always true', 'The part after ' + (lang === 'py' ? 'or' : '||') + ' is a plain value, not a comparison, so it is always truthy.',
           'The branch runs for every input, not only for the values you listed.',
@@ -319,17 +329,17 @@ globalThis.PerchStructure = (() => {
       {
         const ne = lang === 'py' ? /(?<![\w.])([\w.]+)\s*!=\s*(Q *|[^\sQ][^\s]*)\s+or\s+\1\s*!=\s*(Q *|[^\sQ:][^\s:]*)/d : /(?<![\w$.])([\w$.]+)\s*!==?\s*(Q *|[^\s|&)Q][^\s|&)]*)\s*\|\|\s*\1\s*!==?\s*(Q *|[^\s|&)Q][^\s|&)]*)/d
         const m = (t.includes('!=') && (t.includes(' or ') || t.includes('||'))) ? ne.exec(l) : null
-        if (m && text(m, 2) !== text(m, 3))
+        if (m && text(m, 2) !== text(m, 3) && (!/^Q/.test(text(m, 2)) || isLiteral(m, 2)) && (!/^Q/.test(text(m, 3)) || isLiteral(m, 3)))
           add(i, 'Logic', 'high', 'likely', 'Condition is always true', m[1] + ' cannot equal both values at once, so one of the two "not equal" checks is always true.',
             'The branch runs for every value, including the two you meant to exclude.', 'Use ' + (lang === 'py' ? 'and' : '&&') + ' to require both, or a membership test.',
-            l.trim().replace(lang === 'py' ? /\s+or\s+/ : /\s*\|\|\s*/, lang === 'py' ? ' and ' : ' && '), 'always-true-not-equal')
+            swapJoin(m, lang === 'py' ? /\s+or\s+/ : /\s*\|\|\s*/, lang === 'py' ? ' and ' : ' && '), 'always-true-not-equal')
         const eq = lang === 'py' ? /(?<![\w.])([\w.]+)\s*==\s*(Q\s*|-?\d+(?:\.\d+)?)\s+and\s+\1\s*==\s*(Q\s*|-?\d+(?:\.\d+)?)(?![\w.])/d
           : /(?<![\w$.])([\w$.]+)\s*===?\s*(Q\s*|-?\d+(?:\.\d+)?)\s*&&\s*\1\s*===?\s*(Q\s*|-?\d+(?:\.\d+)?)(?![\w$.])/d
         const e = (t.includes('==') && (t.includes(' and ') || t.includes('&&'))) ? eq.exec(l) : null
-        if (e && text(e, 2) !== text(e, 3))
+        if (e && text(e, 2) !== text(e, 3) && isLiteral(e, 2) && isLiteral(e, 3))
           add(i, 'Logic', 'high', 'likely', 'Condition is always false', e[1] + ' cannot equal two different values at once.',
             'This branch can never run.', 'Use ' + (lang === 'py' ? 'or' : '||') + ' if either value should match.',
-            l.trim().replace(lang === 'py' ? /\s+and\s+/ : /\s*&&\s*/, lang === 'py' ? ' or ' : ' || '), 'always-false-and')
+            swapJoin(e, lang === 'py' ? /\s+and\s+/ : /\s*&&\s*/, lang === 'py' ? ' or ' : ' || '), 'always-false-and')
       }
       // A length is never negative.
       {
@@ -351,7 +361,8 @@ globalThis.PerchStructure = (() => {
         if (got !== null && got !== undefined && !valid.includes(got)) {
           const best = valid.map(v => [v, [...v].filter((c, k) => got[k] === c).length]).sort((a, b) => b[1] - a[1])[0][0]
           add(i, 'Logic', 'high', 'confirmed', 'typeof never returns this', 'typeof returns one of ' + valid.join(', ') + '. "' + got + '" is not one of them.',
-            'The comparison is always false (or always true with !==), so the check never works.', 'Compare with "' + best + '".', r.trim().replace(got, best), 'typeof-value')
+            'The comparison is always false (or always true with !==), so the check never works.', 'Compare with "' + best + '".',
+            {line: (at => r.slice(0, at) + best + r.slice(at + got.length))(m.index + m[0].indexOf(m[1] ?? m[3]) + 1)}, 'typeof-value')
         }
       }
       // Repeated condition in one if/elif chain.

@@ -27,6 +27,8 @@ ac58971a44cf88037cb47cb1fa43ef4e14a4dccafcfe5f9c3b551320b989bc23  pysstubs.csv
 2. **Correct calls.** Every call to a function defined in the same file of the fetched corpus is a negative example (68,096 calls).
 3. **Synthetic swaps.** Each correct call is also swapped (the DeepBugs recipe) to give the model enough positives. Synthetic examples are used for training and reported separately; they are never mixed into the real-bug numbers.
 
+Since 3.8 every row also carries `call`, an id shared by the pairs of one call, and `types`: the declared classes of both parameters and both arguments, or '' when unknown (`ml/pipeline/types_ctx.py`). Rows that exist only for whole-call metrics have `eval_only: true` and are never trained on or counted in pair-level numbers: pairs dropped as duplicates, and the other pairs of each real buggy or fixed call. The rows used for training are byte-for-byte the 136,432 rows of 3.3.
+
 ## Leakage controls
 
 - **Project-level split.** A project's whole history goes to one split, chosen by a hash of its name: 70% train, 15% validation, 15% test (619 / 128 / 117 projects). A model is never scored on code from a project it trained on.
@@ -47,3 +49,7 @@ ac58971a44cf88037cb47cb1fa43ef4e14a4dccafcfe5f9c3b551320b989bc23  pysstubs.csv
 ## Reproducing
 
 See [README.md](README.md#reproduce). Fetching uses public GitHub endpoints; Python blobs are read through the GitHub API with the user's own `gh` login, which is never printed or stored.
+
+## 3.8.1 cleaning
+
+`ml/pipeline/eval_v381.py` applies these at evaluation time; `candidates.jsonl` itself is unchanged, so 3.3 to 3.8 results stay reproducible. Dropped: 38 corpus calls that are the buggy line at an earlier revision (and their 38 synthetic twins), 251 synthetic swaps that correct code writes in that order, 4 real bug/fix pairs whose bug is another entry's fix, and, from evaluation only, 1,032 corpus calls (and twins) in validation or test forks of a training repository. Counts by category: `ml/results/data_audit.json`. No new third-party data was added.

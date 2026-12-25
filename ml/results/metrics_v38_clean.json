@@ -1,0 +1,3110 @@
+{
+ "buckets": 16384,
+ "C_affinity": 0.05,
+ "seeds": {
+  "33": {
+   "protocol_3_3": {
+    "D": {
+     "0.0003": {
+      "bugs_flagged": 36,
+      "real_bugs": 120,
+      "recall": 0.3,
+      "recall_95ci": [
+       0.225,
+       0.387
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00032,
+      "synthetic_recall": 0.4119
+     },
+     "0.001": {
+      "bugs_flagged": 55,
+      "real_bugs": 120,
+      "recall": 0.4583,
+      "recall_95ci": [
+       0.372,
+       0.547
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00106,
+      "synthetic_recall": 0.5837
+     },
+     "0.002": {
+      "bugs_flagged": 64,
+      "real_bugs": 120,
+      "recall": 0.5333,
+      "recall_95ci": [
+       0.444,
+       0.62
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00215,
+      "synthetic_recall": 0.6484
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00516,
+      "synthetic_recall": 0.7028
+     }
+    },
+    "AFF": {
+     "0.0003": {
+      "bugs_flagged": 15,
+      "real_bugs": 120,
+      "recall": 0.125,
+      "recall_95ci": [
+       0.077,
+       0.196
+      ],
+      "fixes_flagged": 1,
+      "corpus_fpr": 0.00072,
+      "synthetic_recall": 0.093
+     },
+     "0.001": {
+      "bugs_flagged": 18,
+      "real_bugs": 120,
+      "recall": 0.15,
+      "recall_95ci": [
+       0.097,
+       0.225
+      ],
+      "fixes_flagged": 2,
+      "corpus_fpr": 0.00176,
+      "synthetic_recall": 0.1486
+     },
+     "0.002": {
+      "bugs_flagged": 24,
+      "real_bugs": 120,
+      "recall": 0.2,
+      "recall_95ci": [
+       0.138,
+       0.28
+      ],
+      "fixes_flagged": 5,
+      "corpus_fpr": 0.00385,
+      "synthetic_recall": 0.2086
+     },
+     "0.005": {
+      "bugs_flagged": 32,
+      "real_bugs": 120,
+      "recall": 0.2667,
+      "recall_95ci": [
+       0.196,
+       0.352
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.00801,
+      "synthetic_recall": 0.287
+     }
+    },
+    "F": {
+     "0.0003": {
+      "bugs_flagged": 39,
+      "real_bugs": 120,
+      "recall": 0.325,
+      "recall_95ci": [
+       0.248,
+       0.413
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00037,
+      "synthetic_recall": 0.4317
+     },
+     "0.001": {
+      "bugs_flagged": 57,
+      "real_bugs": 120,
+      "recall": 0.475,
+      "recall_95ci": [
+       0.388,
+       0.564
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00119,
+      "synthetic_recall": 0.5909
+     },
+     "0.002": {
+      "bugs_flagged": 64,
+      "real_bugs": 120,
+      "recall": 0.5333,
+      "recall_95ci": [
+       0.444,
+       0.62
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.0024,
+      "synthetic_recall": 0.6607
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00588,
+      "synthetic_recall": 0.7255
+     }
+    },
+    "G": {
+     "0.0003": {
+      "bugs_flagged": 37,
+      "real_bugs": 120,
+      "recall": 0.3083,
+      "recall_95ci": [
+       0.233,
+       0.396
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00034,
+      "synthetic_recall": 0.4091
+     },
+     "0.001": {
+      "bugs_flagged": 51,
+      "real_bugs": 120,
+      "recall": 0.425,
+      "recall_95ci": [
+       0.34,
+       0.514
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5775
+     },
+     "0.002": {
+      "bugs_flagged": 61,
+      "real_bugs": 120,
+      "recall": 0.5083,
+      "recall_95ci": [
+       0.42,
+       0.596
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00228,
+      "synthetic_recall": 0.6466
+     },
+     "0.005": {
+      "bugs_flagged": 73,
+      "real_bugs": 120,
+      "recall": 0.6083,
+      "recall_95ci": [
+       0.519,
+       0.691
+      ],
+      "fixes_flagged": 13,
+      "corpus_fpr": 0.00588,
+      "synthetic_recall": 0.7184
+     }
+    },
+    "T": {
+     "0.0003": {
+      "bugs_flagged": 37,
+      "real_bugs": 120,
+      "recall": 0.3083,
+      "recall_95ci": [
+       0.233,
+       0.396
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00037,
+      "synthetic_recall": 0.5748
+     },
+     "0.001": {
+      "bugs_flagged": 54,
+      "real_bugs": 120,
+      "recall": 0.45,
+      "recall_95ci": [
+       0.364,
+       0.539
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00119,
+      "synthetic_recall": 0.6909
+     },
+     "0.002": {
+      "bugs_flagged": 68,
+      "real_bugs": 120,
+      "recall": 0.5667,
+      "recall_95ci": [
+       0.477,
+       0.652
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.0024,
+      "synthetic_recall": 0.7529
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00522,
+      "synthetic_recall": 0.7842
+     }
+    },
+    "TF": {
+     "0.0003": {
+      "bugs_flagged": 41,
+      "real_bugs": 120,
+      "recall": 0.3417,
+      "recall_95ci": [
+       0.263,
+       0.43
+      ],
+      "fixes_flagged": 7,
+      "corpus_fpr": 0.00041,
+      "synthetic_recall": 0.2465
+     },
+     "0.001": {
+      "bugs_flagged": 56,
+      "real_bugs": 120,
+      "recall": 0.4667,
+      "recall_95ci": [
+       0.38,
+       0.556
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.00106,
+      "synthetic_recall": 0.3342
+     },
+     "0.002": {
+      "bugs_flagged": 69,
+      "real_bugs": 120,
+      "recall": 0.575,
+      "recall_95ci": [
+       0.486,
+       0.66
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.00237,
+      "synthetic_recall": 0.3954
+     },
+     "0.005": {
+      "bugs_flagged": 74,
+      "real_bugs": 120,
+      "recall": 0.6167,
+      "recall_95ci": [
+       0.527,
+       0.699
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00535,
+      "synthetic_recall": 0.5011
+     }
+    }
+   },
+   "matched_heldout_fpr": {
+    "D": {
+     "0.0003": {
+      "bugs_flagged": 38,
+      "real_bugs": 120,
+      "recall": 0.3167,
+      "recall_95ci": [
+       0.24,
+       0.404
+      ],
+      "fixes_flagged": 9,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.3989
+     },
+     "0.001": {
+      "bugs_flagged": 53,
+      "real_bugs": 120,
+      "recall": 0.4417,
+      "recall_95ci": [
+       0.356,
+       0.531
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5806
+     },
+     "0.002": {
+      "bugs_flagged": 64,
+      "real_bugs": 120,
+      "recall": 0.5333,
+      "recall_95ci": [
+       0.444,
+       0.62
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.6425
+     },
+     "0.005": {
+      "bugs_flagged": 73,
+      "real_bugs": 120,
+      "recall": 0.6083,
+      "recall_95ci": [
+       0.519,
+       0.691
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.7007
+     }
+    },
+    "AFF": {
+     "0.0003": {
+      "bugs_flagged": 15,
+      "real_bugs": 120,
+      "recall": 0.125,
+      "recall_95ci": [
+       0.077,
+       0.196
+      ],
+      "fixes_flagged": 0,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.0563
+     },
+     "0.001": {
+      "bugs_flagged": 15,
+      "real_bugs": 120,
+      "recall": 0.125,
+      "recall_95ci": [
+       0.077,
+       0.196
+      ],
+      "fixes_flagged": 1,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.1135
+     },
+     "0.002": {
+      "bugs_flagged": 19,
+      "real_bugs": 120,
+      "recall": 0.1583,
+      "recall_95ci": [
+       0.104,
+       0.234
+      ],
+      "fixes_flagged": 2,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.155
+     },
+     "0.005": {
+      "bugs_flagged": 26,
+      "real_bugs": 120,
+      "recall": 0.2167,
+      "recall_95ci": [
+       0.152,
+       0.299
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.2319
+     }
+    },
+    "F": {
+     "0.0003": {
+      "bugs_flagged": 36,
+      "real_bugs": 120,
+      "recall": 0.3,
+      "recall_95ci": [
+       0.225,
+       0.387
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.3975
+     },
+     "0.001": {
+      "bugs_flagged": 53,
+      "real_bugs": 120,
+      "recall": 0.4417,
+      "recall_95ci": [
+       0.356,
+       0.531
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5552
+     },
+     "0.002": {
+      "bugs_flagged": 60,
+      "real_bugs": 120,
+      "recall": 0.5,
+      "recall_95ci": [
+       0.412,
+       0.588
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.6408
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.7165
+     }
+    },
+    "G": {
+     "0.0003": {
+      "bugs_flagged": 33,
+      "real_bugs": 120,
+      "recall": 0.275,
+      "recall_95ci": [
+       0.203,
+       0.361
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.3957
+     },
+     "0.001": {
+      "bugs_flagged": 53,
+      "real_bugs": 120,
+      "recall": 0.4417,
+      "recall_95ci": [
+       0.356,
+       0.531
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5869
+     },
+     "0.002": {
+      "bugs_flagged": 59,
+      "real_bugs": 120,
+      "recall": 0.4917,
+      "recall_95ci": [
+       0.404,
+       0.58
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.6365
+     },
+     "0.005": {
+      "bugs_flagged": 73,
+      "real_bugs": 120,
+      "recall": 0.6083,
+      "recall_95ci": [
+       0.519,
+       0.691
+      ],
+      "fixes_flagged": 13,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.71
+     }
+    },
+    "T": {
+     "0.0003": {
+      "bugs_flagged": 22,
+      "real_bugs": 120,
+      "recall": 0.1833,
+      "recall_95ci": [
+       0.124,
+       0.262
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.5418
+     },
+     "0.001": {
+      "bugs_flagged": 55,
+      "real_bugs": 120,
+      "recall": 0.4583,
+      "recall_95ci": [
+       0.372,
+       0.547
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00098,
+      "synthetic_recall": 0.6811
+     },
+     "0.002": {
+      "bugs_flagged": 65,
+      "real_bugs": 120,
+      "recall": 0.5417,
+      "recall_95ci": [
+       0.453,
+       0.628
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00197,
+      "synthetic_recall": 0.7454
+     },
+     "0.005": {
+      "bugs_flagged": 73,
+      "real_bugs": 120,
+      "recall": 0.6083,
+      "recall_95ci": [
+       0.519,
+       0.691
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00497,
+      "synthetic_recall": 0.7835
+     }
+    },
+    "TF": {
+     "0.0003": {
+      "bugs_flagged": 41,
+      "real_bugs": 120,
+      "recall": 0.3417,
+      "recall_95ci": [
+       0.263,
+       0.43
+      ],
+      "fixes_flagged": 7,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.2357
+     },
+     "0.001": {
+      "bugs_flagged": 55,
+      "real_bugs": 120,
+      "recall": 0.4583,
+      "recall_95ci": [
+       0.372,
+       0.547
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.3265
+     },
+     "0.002": {
+      "bugs_flagged": 64,
+      "real_bugs": 120,
+      "recall": 0.5333,
+      "recall_95ci": [
+       0.444,
+       0.62
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.3809
+     },
+     "0.005": {
+      "bugs_flagged": 74,
+      "real_bugs": 120,
+      "recall": 0.6167,
+      "recall_95ci": [
+       0.527,
+       0.699
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.5
+     }
+    }
+   },
+   "whole_call_matched": {
+    "D": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 20,
+      "buggy_located": 20,
+      "fixed_calls": 120,
+      "fixed_flagged": 6,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.1667,
+      "bug_call_located_95ci": [
+       0.111,
+       0.243
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 40,
+      "buggy_calls": 120,
+      "buggy_caught": 39,
+      "buggy_located": 39,
+      "fixed_calls": 120,
+      "fixed_flagged": 10,
+      "call_fpr": 0.00093,
+      "bug_call_recall": 0.325,
+      "bug_call_located_95ci": [
+       0.248,
+       0.413
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 85,
+      "buggy_calls": 120,
+      "buggy_caught": 50,
+      "buggy_located": 50,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00198,
+      "bug_call_recall": 0.4167,
+      "bug_call_located_95ci": [
+       0.332,
+       0.506
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 214,
+      "buggy_calls": 120,
+      "buggy_caught": 66,
+      "buggy_located": 65,
+      "fixed_calls": 120,
+      "fixed_flagged": 13,
+      "call_fpr": 0.00498,
+      "bug_call_recall": 0.55,
+      "bug_call_located_95ci": [
+       0.453,
+       0.628
+      ]
+     }
+    },
+    "AFF": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 14,
+      "buggy_located": 14,
+      "fixed_calls": 120,
+      "fixed_flagged": 0,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.1167,
+      "bug_call_located_95ci": [
+       0.071,
+       0.186
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 42,
+      "buggy_calls": 120,
+      "buggy_caught": 15,
+      "buggy_located": 15,
+      "fixed_calls": 120,
+      "fixed_flagged": 1,
+      "call_fpr": 0.00098,
+      "bug_call_recall": 0.125,
+      "bug_call_located_95ci": [
+       0.077,
+       0.196
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 83,
+      "buggy_calls": 120,
+      "buggy_caught": 16,
+      "buggy_located": 15,
+      "fixed_calls": 120,
+      "fixed_flagged": 1,
+      "call_fpr": 0.00193,
+      "bug_call_recall": 0.1333,
+      "bug_call_located_95ci": [
+       0.077,
+       0.196
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 214,
+      "buggy_calls": 120,
+      "buggy_caught": 20,
+      "buggy_located": 19,
+      "fixed_calls": 120,
+      "fixed_flagged": 2,
+      "call_fpr": 0.00498,
+      "bug_call_recall": 0.1667,
+      "bug_call_located_95ci": [
+       0.104,
+       0.234
+      ]
+     }
+    },
+    "F": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 11,
+      "buggy_calls": 120,
+      "buggy_caught": 29,
+      "buggy_located": 29,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00026,
+      "bug_call_recall": 0.2417,
+      "bug_call_located_95ci": [
+       0.174,
+       0.326
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 42,
+      "buggy_calls": 120,
+      "buggy_caught": 42,
+      "buggy_located": 42,
+      "fixed_calls": 120,
+      "fixed_flagged": 10,
+      "call_fpr": 0.00098,
+      "bug_call_recall": 0.35,
+      "bug_call_located_95ci": [
+       0.271,
+       0.439
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 85,
+      "buggy_calls": 120,
+      "buggy_caught": 52,
+      "buggy_located": 52,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00198,
+      "bug_call_recall": 0.4333,
+      "bug_call_located_95ci": [
+       0.348,
+       0.523
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 212,
+      "buggy_calls": 120,
+      "buggy_caught": 61,
+      "buggy_located": 61,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00493,
+      "bug_call_recall": 0.5083,
+      "bug_call_located_95ci": [
+       0.42,
+       0.596
+      ]
+     }
+    },
+    "G": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 28,
+      "buggy_located": 28,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.2333,
+      "bug_call_located_95ci": [
+       0.167,
+       0.317
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 42,
+      "buggy_calls": 120,
+      "buggy_caught": 39,
+      "buggy_located": 39,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00098,
+      "bug_call_recall": 0.325,
+      "bug_call_located_95ci": [
+       0.248,
+       0.413
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 85,
+      "buggy_calls": 120,
+      "buggy_caught": 50,
+      "buggy_located": 50,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00198,
+      "bug_call_recall": 0.4167,
+      "bug_call_located_95ci": [
+       0.332,
+       0.506
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 213,
+      "buggy_calls": 120,
+      "buggy_caught": 62,
+      "buggy_located": 61,
+      "fixed_calls": 120,
+      "fixed_flagged": 13,
+      "call_fpr": 0.00496,
+      "bug_call_recall": 0.5167,
+      "bug_call_located_95ci": [
+       0.42,
+       0.596
+      ]
+     }
+    },
+    "T": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 14,
+      "buggy_located": 14,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.1167,
+      "bug_call_located_95ci": [
+       0.071,
+       0.186
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 40,
+      "buggy_calls": 120,
+      "buggy_caught": 24,
+      "buggy_located": 24,
+      "fixed_calls": 120,
+      "fixed_flagged": 9,
+      "call_fpr": 0.00093,
+      "bug_call_recall": 0.2,
+      "bug_call_located_95ci": [
+       0.138,
+       0.28
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 81,
+      "buggy_calls": 120,
+      "buggy_caught": 48,
+      "buggy_located": 48,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00188,
+      "bug_call_recall": 0.4,
+      "bug_call_located_95ci": [
+       0.317,
+       0.489
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 213,
+      "buggy_calls": 120,
+      "buggy_caught": 67,
+      "buggy_located": 67,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00496,
+      "bug_call_recall": 0.5583,
+      "bug_call_located_95ci": [
+       0.469,
+       0.644
+      ]
+     }
+    },
+    "TF": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 9,
+      "buggy_calls": 120,
+      "buggy_caught": 17,
+      "buggy_located": 17,
+      "fixed_calls": 120,
+      "fixed_flagged": 6,
+      "call_fpr": 0.00021,
+      "bug_call_recall": 0.1417,
+      "bug_call_located_95ci": [
+       0.09,
+       0.215
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 35,
+      "buggy_calls": 120,
+      "buggy_caught": 38,
+      "buggy_located": 38,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00081,
+      "bug_call_recall": 0.3167,
+      "bug_call_located_95ci": [
+       0.24,
+       0.404
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 82,
+      "buggy_calls": 120,
+      "buggy_caught": 50,
+      "buggy_located": 50,
+      "fixed_calls": 120,
+      "fixed_flagged": 8,
+      "call_fpr": 0.00191,
+      "bug_call_recall": 0.4167,
+      "bug_call_located_95ci": [
+       0.332,
+       0.506
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 214,
+      "buggy_calls": 120,
+      "buggy_caught": 66,
+      "buggy_located": 65,
+      "fixed_calls": 120,
+      "fixed_flagged": 10,
+      "call_fpr": 0.00498,
+      "bug_call_recall": 0.55,
+      "bug_call_located_95ci": [
+       0.453,
+       0.628
+      ]
+     }
+    }
+   }
+  },
+  "34": {
+   "protocol_3_3": {
+    "D": {
+     "0.0003": {
+      "bugs_flagged": 36,
+      "real_bugs": 120,
+      "recall": 0.3,
+      "recall_95ci": [
+       0.225,
+       0.387
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00032,
+      "synthetic_recall": 0.4135
+     },
+     "0.001": {
+      "bugs_flagged": 55,
+      "real_bugs": 120,
+      "recall": 0.4583,
+      "recall_95ci": [
+       0.372,
+       0.547
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00098,
+      "synthetic_recall": 0.5868
+     },
+     "0.002": {
+      "bugs_flagged": 66,
+      "real_bugs": 120,
+      "recall": 0.55,
+      "recall_95ci": [
+       0.461,
+       0.636
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00228,
+      "synthetic_recall": 0.6517
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.0052,
+      "synthetic_recall": 0.7009
+     }
+    },
+    "AFF": {
+     "0.0003": {
+      "bugs_flagged": 15,
+      "real_bugs": 120,
+      "recall": 0.125,
+      "recall_95ci": [
+       0.077,
+       0.196
+      ],
+      "fixes_flagged": 1,
+      "corpus_fpr": 0.00072,
+      "synthetic_recall": 0.093
+     },
+     "0.001": {
+      "bugs_flagged": 18,
+      "real_bugs": 120,
+      "recall": 0.15,
+      "recall_95ci": [
+       0.097,
+       0.225
+      ],
+      "fixes_flagged": 2,
+      "corpus_fpr": 0.00176,
+      "synthetic_recall": 0.1486
+     },
+     "0.002": {
+      "bugs_flagged": 24,
+      "real_bugs": 120,
+      "recall": 0.2,
+      "recall_95ci": [
+       0.138,
+       0.28
+      ],
+      "fixes_flagged": 5,
+      "corpus_fpr": 0.00385,
+      "synthetic_recall": 0.2086
+     },
+     "0.005": {
+      "bugs_flagged": 32,
+      "real_bugs": 120,
+      "recall": 0.2667,
+      "recall_95ci": [
+       0.196,
+       0.352
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.00801,
+      "synthetic_recall": 0.287
+     }
+    },
+    "F": {
+     "0.0003": {
+      "bugs_flagged": 40,
+      "real_bugs": 120,
+      "recall": 0.3333,
+      "recall_95ci": [
+       0.255,
+       0.422
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00041,
+      "synthetic_recall": 0.4426
+     },
+     "0.001": {
+      "bugs_flagged": 58,
+      "real_bugs": 120,
+      "recall": 0.4833,
+      "recall_95ci": [
+       0.396,
+       0.572
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00103,
+      "synthetic_recall": 0.585
+     },
+     "0.002": {
+      "bugs_flagged": 65,
+      "real_bugs": 120,
+      "recall": 0.5417,
+      "recall_95ci": [
+       0.453,
+       0.628
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00253,
+      "synthetic_recall": 0.6627
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00627,
+      "synthetic_recall": 0.7275
+     }
+    },
+    "G": {
+     "0.0003": {
+      "bugs_flagged": 37,
+      "real_bugs": 120,
+      "recall": 0.3083,
+      "recall_95ci": [
+       0.233,
+       0.396
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00034,
+      "synthetic_recall": 0.4091
+     },
+     "0.001": {
+      "bugs_flagged": 51,
+      "real_bugs": 120,
+      "recall": 0.425,
+      "recall_95ci": [
+       0.34,
+       0.514
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5775
+     },
+     "0.002": {
+      "bugs_flagged": 61,
+      "real_bugs": 120,
+      "recall": 0.5083,
+      "recall_95ci": [
+       0.42,
+       0.596
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00228,
+      "synthetic_recall": 0.6466
+     },
+     "0.005": {
+      "bugs_flagged": 73,
+      "real_bugs": 120,
+      "recall": 0.6083,
+      "recall_95ci": [
+       0.519,
+       0.691
+      ],
+      "fixes_flagged": 13,
+      "corpus_fpr": 0.00588,
+      "synthetic_recall": 0.7184
+     }
+    },
+    "T": {
+     "0.0003": {
+      "bugs_flagged": 38,
+      "real_bugs": 120,
+      "recall": 0.3167,
+      "recall_95ci": [
+       0.24,
+       0.404
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00044,
+      "synthetic_recall": 0.5729
+     },
+     "0.001": {
+      "bugs_flagged": 56,
+      "real_bugs": 120,
+      "recall": 0.4667,
+      "recall_95ci": [
+       0.38,
+       0.556
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00116,
+      "synthetic_recall": 0.7008
+     },
+     "0.002": {
+      "bugs_flagged": 71,
+      "real_bugs": 120,
+      "recall": 0.5917,
+      "recall_95ci": [
+       0.502,
+       0.675
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00245,
+      "synthetic_recall": 0.7488
+     },
+     "0.005": {
+      "bugs_flagged": 74,
+      "real_bugs": 120,
+      "recall": 0.6167,
+      "recall_95ci": [
+       0.527,
+       0.699
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00504,
+      "synthetic_recall": 0.7839
+     }
+    },
+    "TF": {
+     "0.0003": {
+      "bugs_flagged": 41,
+      "real_bugs": 120,
+      "recall": 0.3417,
+      "recall_95ci": [
+       0.263,
+       0.43
+      ],
+      "fixes_flagged": 7,
+      "corpus_fpr": 0.00035,
+      "synthetic_recall": 0.2448
+     },
+     "0.001": {
+      "bugs_flagged": 59,
+      "real_bugs": 120,
+      "recall": 0.4917,
+      "recall_95ci": [
+       0.404,
+       0.58
+      ],
+      "fixes_flagged": 7,
+      "corpus_fpr": 0.00107,
+      "synthetic_recall": 0.3214
+     },
+     "0.002": {
+      "bugs_flagged": 69,
+      "real_bugs": 120,
+      "recall": 0.575,
+      "recall_95ci": [
+       0.486,
+       0.66
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.0022,
+      "synthetic_recall": 0.3614
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 9,
+      "corpus_fpr": 0.00563,
+      "synthetic_recall": 0.4493
+     }
+    }
+   },
+   "matched_heldout_fpr": {
+    "D": {
+     "0.0003": {
+      "bugs_flagged": 35,
+      "real_bugs": 120,
+      "recall": 0.2917,
+      "recall_95ci": [
+       0.218,
+       0.378
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.4048
+     },
+     "0.001": {
+      "bugs_flagged": 58,
+      "real_bugs": 120,
+      "recall": 0.4833,
+      "recall_95ci": [
+       0.396,
+       0.572
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5962
+     },
+     "0.002": {
+      "bugs_flagged": 65,
+      "real_bugs": 120,
+      "recall": 0.5417,
+      "recall_95ci": [
+       0.453,
+       0.628
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00194,
+      "synthetic_recall": 0.643
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 13,
+      "corpus_fpr": 0.00498,
+      "synthetic_recall": 0.6995
+     }
+    },
+    "AFF": {
+     "0.0003": {
+      "bugs_flagged": 15,
+      "real_bugs": 120,
+      "recall": 0.125,
+      "recall_95ci": [
+       0.077,
+       0.196
+      ],
+      "fixes_flagged": 0,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.0563
+     },
+     "0.001": {
+      "bugs_flagged": 15,
+      "real_bugs": 120,
+      "recall": 0.125,
+      "recall_95ci": [
+       0.077,
+       0.196
+      ],
+      "fixes_flagged": 1,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.1135
+     },
+     "0.002": {
+      "bugs_flagged": 19,
+      "real_bugs": 120,
+      "recall": 0.1583,
+      "recall_95ci": [
+       0.104,
+       0.234
+      ],
+      "fixes_flagged": 2,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.155
+     },
+     "0.005": {
+      "bugs_flagged": 26,
+      "real_bugs": 120,
+      "recall": 0.2167,
+      "recall_95ci": [
+       0.152,
+       0.299
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.2319
+     }
+    },
+    "F": {
+     "0.0003": {
+      "bugs_flagged": 35,
+      "real_bugs": 120,
+      "recall": 0.2917,
+      "recall_95ci": [
+       0.218,
+       0.378
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.3838
+     },
+     "0.001": {
+      "bugs_flagged": 60,
+      "real_bugs": 120,
+      "recall": 0.5,
+      "recall_95ci": [
+       0.412,
+       0.588
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5827
+     },
+     "0.002": {
+      "bugs_flagged": 62,
+      "real_bugs": 120,
+      "recall": 0.5167,
+      "recall_95ci": [
+       0.428,
+       0.604
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.6478
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.7174
+     }
+    },
+    "G": {
+     "0.0003": {
+      "bugs_flagged": 33,
+      "real_bugs": 120,
+      "recall": 0.275,
+      "recall_95ci": [
+       0.203,
+       0.361
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.3957
+     },
+     "0.001": {
+      "bugs_flagged": 53,
+      "real_bugs": 120,
+      "recall": 0.4417,
+      "recall_95ci": [
+       0.356,
+       0.531
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5869
+     },
+     "0.002": {
+      "bugs_flagged": 59,
+      "real_bugs": 120,
+      "recall": 0.4917,
+      "recall_95ci": [
+       0.404,
+       0.58
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.6365
+     },
+     "0.005": {
+      "bugs_flagged": 73,
+      "real_bugs": 120,
+      "recall": 0.6083,
+      "recall_95ci": [
+       0.519,
+       0.691
+      ],
+      "fixes_flagged": 13,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.71
+     }
+    },
+    "T": {
+     "0.0003": {
+      "bugs_flagged": 35,
+      "real_bugs": 120,
+      "recall": 0.2917,
+      "recall_95ci": [
+       0.218,
+       0.378
+      ],
+      "fixes_flagged": 9,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.5391
+     },
+     "0.001": {
+      "bugs_flagged": 54,
+      "real_bugs": 120,
+      "recall": 0.45,
+      "recall_95ci": [
+       0.364,
+       0.539
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.6852
+     },
+     "0.002": {
+      "bugs_flagged": 67,
+      "real_bugs": 120,
+      "recall": 0.5583,
+      "recall_95ci": [
+       0.469,
+       0.644
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.7378
+     },
+     "0.005": {
+      "bugs_flagged": 73,
+      "real_bugs": 120,
+      "recall": 0.6083,
+      "recall_95ci": [
+       0.519,
+       0.691
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.7829
+     }
+    },
+    "TF": {
+     "0.0003": {
+      "bugs_flagged": 38,
+      "real_bugs": 120,
+      "recall": 0.3167,
+      "recall_95ci": [
+       0.24,
+       0.404
+      ],
+      "fixes_flagged": 7,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.2284
+     },
+     "0.001": {
+      "bugs_flagged": 57,
+      "real_bugs": 120,
+      "recall": 0.475,
+      "recall_95ci": [
+       0.388,
+       0.564
+      ],
+      "fixes_flagged": 7,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.3136
+     },
+     "0.002": {
+      "bugs_flagged": 68,
+      "real_bugs": 120,
+      "recall": 0.5667,
+      "recall_95ci": [
+       0.477,
+       0.652
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.3525
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 9,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.4467
+     }
+    }
+   },
+   "whole_call_matched": {
+    "D": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 20,
+      "buggy_located": 20,
+      "fixed_calls": 120,
+      "fixed_flagged": 8,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.1667,
+      "bug_call_located_95ci": [
+       0.111,
+       0.243
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 42,
+      "buggy_calls": 120,
+      "buggy_caught": 37,
+      "buggy_located": 37,
+      "fixed_calls": 120,
+      "fixed_flagged": 10,
+      "call_fpr": 0.00098,
+      "bug_call_recall": 0.3083,
+      "bug_call_located_95ci": [
+       0.233,
+       0.396
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 79,
+      "buggy_calls": 120,
+      "buggy_caught": 53,
+      "buggy_located": 53,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00184,
+      "bug_call_recall": 0.4417,
+      "bug_call_located_95ci": [
+       0.356,
+       0.531
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 214,
+      "buggy_calls": 120,
+      "buggy_caught": 67,
+      "buggy_located": 66,
+      "fixed_calls": 120,
+      "fixed_flagged": 13,
+      "call_fpr": 0.00498,
+      "bug_call_recall": 0.5583,
+      "bug_call_located_95ci": [
+       0.461,
+       0.636
+      ]
+     }
+    },
+    "AFF": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 14,
+      "buggy_located": 14,
+      "fixed_calls": 120,
+      "fixed_flagged": 0,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.1167,
+      "bug_call_located_95ci": [
+       0.071,
+       0.186
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 42,
+      "buggy_calls": 120,
+      "buggy_caught": 15,
+      "buggy_located": 15,
+      "fixed_calls": 120,
+      "fixed_flagged": 1,
+      "call_fpr": 0.00098,
+      "bug_call_recall": 0.125,
+      "bug_call_located_95ci": [
+       0.077,
+       0.196
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 83,
+      "buggy_calls": 120,
+      "buggy_caught": 16,
+      "buggy_located": 15,
+      "fixed_calls": 120,
+      "fixed_flagged": 1,
+      "call_fpr": 0.00193,
+      "bug_call_recall": 0.1333,
+      "bug_call_located_95ci": [
+       0.077,
+       0.196
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 214,
+      "buggy_calls": 120,
+      "buggy_caught": 20,
+      "buggy_located": 19,
+      "fixed_calls": 120,
+      "fixed_flagged": 2,
+      "call_fpr": 0.00498,
+      "bug_call_recall": 0.1667,
+      "bug_call_located_95ci": [
+       0.104,
+       0.234
+      ]
+     }
+    },
+    "F": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 31,
+      "buggy_located": 31,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.2583,
+      "bug_call_located_95ci": [
+       0.188,
+       0.343
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 42,
+      "buggy_calls": 120,
+      "buggy_caught": 37,
+      "buggy_located": 37,
+      "fixed_calls": 120,
+      "fixed_flagged": 10,
+      "call_fpr": 0.00098,
+      "bug_call_recall": 0.3083,
+      "bug_call_located_95ci": [
+       0.233,
+       0.396
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 84,
+      "buggy_calls": 120,
+      "buggy_caught": 55,
+      "buggy_located": 55,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00195,
+      "bug_call_recall": 0.4583,
+      "bug_call_located_95ci": [
+       0.372,
+       0.547
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 213,
+      "buggy_calls": 120,
+      "buggy_caught": 64,
+      "buggy_located": 63,
+      "fixed_calls": 120,
+      "fixed_flagged": 13,
+      "call_fpr": 0.00496,
+      "bug_call_recall": 0.5333,
+      "bug_call_located_95ci": [
+       0.436,
+       0.612
+      ]
+     }
+    },
+    "G": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 28,
+      "buggy_located": 28,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.2333,
+      "bug_call_located_95ci": [
+       0.167,
+       0.317
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 42,
+      "buggy_calls": 120,
+      "buggy_caught": 39,
+      "buggy_located": 39,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00098,
+      "bug_call_recall": 0.325,
+      "bug_call_located_95ci": [
+       0.248,
+       0.413
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 85,
+      "buggy_calls": 120,
+      "buggy_caught": 50,
+      "buggy_located": 50,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00198,
+      "bug_call_recall": 0.4167,
+      "bug_call_located_95ci": [
+       0.332,
+       0.506
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 213,
+      "buggy_calls": 120,
+      "buggy_caught": 62,
+      "buggy_located": 61,
+      "fixed_calls": 120,
+      "fixed_flagged": 13,
+      "call_fpr": 0.00496,
+      "bug_call_recall": 0.5167,
+      "bug_call_located_95ci": [
+       0.42,
+       0.596
+      ]
+     }
+    },
+    "T": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 15,
+      "buggy_located": 15,
+      "fixed_calls": 120,
+      "fixed_flagged": 6,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.125,
+      "bug_call_located_95ci": [
+       0.077,
+       0.196
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 35,
+      "buggy_calls": 120,
+      "buggy_caught": 35,
+      "buggy_located": 35,
+      "fixed_calls": 120,
+      "fixed_flagged": 9,
+      "call_fpr": 0.00081,
+      "bug_call_recall": 0.2917,
+      "bug_call_located_95ci": [
+       0.218,
+       0.378
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 85,
+      "buggy_calls": 120,
+      "buggy_caught": 51,
+      "buggy_located": 51,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00198,
+      "bug_call_recall": 0.425,
+      "bug_call_located_95ci": [
+       0.34,
+       0.514
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 213,
+      "buggy_calls": 120,
+      "buggy_caught": 68,
+      "buggy_located": 68,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00496,
+      "bug_call_recall": 0.5667,
+      "bug_call_located_95ci": [
+       0.477,
+       0.652
+      ]
+     }
+    },
+    "TF": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 17,
+      "buggy_located": 17,
+      "fixed_calls": 120,
+      "fixed_flagged": 4,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.1417,
+      "bug_call_located_95ci": [
+       0.09,
+       0.215
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 42,
+      "buggy_calls": 120,
+      "buggy_caught": 42,
+      "buggy_located": 42,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00098,
+      "bug_call_recall": 0.35,
+      "bug_call_located_95ci": [
+       0.271,
+       0.439
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 85,
+      "buggy_calls": 120,
+      "buggy_caught": 50,
+      "buggy_located": 50,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00198,
+      "bug_call_recall": 0.4167,
+      "bug_call_located_95ci": [
+       0.332,
+       0.506
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 214,
+      "buggy_calls": 120,
+      "buggy_caught": 69,
+      "buggy_located": 68,
+      "fixed_calls": 120,
+      "fixed_flagged": 10,
+      "call_fpr": 0.00498,
+      "bug_call_recall": 0.575,
+      "bug_call_located_95ci": [
+       0.477,
+       0.652
+      ]
+     }
+    }
+   }
+  },
+  "35": {
+   "protocol_3_3": {
+    "D": {
+     "0.0003": {
+      "bugs_flagged": 38,
+      "real_bugs": 120,
+      "recall": 0.3167,
+      "recall_95ci": [
+       0.24,
+       0.404
+      ],
+      "fixes_flagged": 9,
+      "corpus_fpr": 0.00032,
+      "synthetic_recall": 0.4039
+     },
+     "0.001": {
+      "bugs_flagged": 56,
+      "real_bugs": 120,
+      "recall": 0.4667,
+      "recall_95ci": [
+       0.38,
+       0.556
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00107,
+      "synthetic_recall": 0.5856
+     },
+     "0.002": {
+      "bugs_flagged": 68,
+      "real_bugs": 120,
+      "recall": 0.5667,
+      "recall_95ci": [
+       0.477,
+       0.652
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00223,
+      "synthetic_recall": 0.6531
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00519,
+      "synthetic_recall": 0.7016
+     }
+    },
+    "AFF": {
+     "0.0003": {
+      "bugs_flagged": 15,
+      "real_bugs": 120,
+      "recall": 0.125,
+      "recall_95ci": [
+       0.077,
+       0.196
+      ],
+      "fixes_flagged": 1,
+      "corpus_fpr": 0.00072,
+      "synthetic_recall": 0.093
+     },
+     "0.001": {
+      "bugs_flagged": 18,
+      "real_bugs": 120,
+      "recall": 0.15,
+      "recall_95ci": [
+       0.097,
+       0.225
+      ],
+      "fixes_flagged": 2,
+      "corpus_fpr": 0.00176,
+      "synthetic_recall": 0.1486
+     },
+     "0.002": {
+      "bugs_flagged": 24,
+      "real_bugs": 120,
+      "recall": 0.2,
+      "recall_95ci": [
+       0.138,
+       0.28
+      ],
+      "fixes_flagged": 5,
+      "corpus_fpr": 0.00385,
+      "synthetic_recall": 0.2086
+     },
+     "0.005": {
+      "bugs_flagged": 32,
+      "real_bugs": 120,
+      "recall": 0.2667,
+      "recall_95ci": [
+       0.196,
+       0.352
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.00801,
+      "synthetic_recall": 0.287
+     }
+    },
+    "F": {
+     "0.0003": {
+      "bugs_flagged": 40,
+      "real_bugs": 120,
+      "recall": 0.3333,
+      "recall_95ci": [
+       0.255,
+       0.422
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00031,
+      "synthetic_recall": 0.4266
+     },
+     "0.001": {
+      "bugs_flagged": 54,
+      "real_bugs": 120,
+      "recall": 0.45,
+      "recall_95ci": [
+       0.364,
+       0.539
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00116,
+      "synthetic_recall": 0.5963
+     },
+     "0.002": {
+      "bugs_flagged": 62,
+      "real_bugs": 120,
+      "recall": 0.5167,
+      "recall_95ci": [
+       0.428,
+       0.604
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00251,
+      "synthetic_recall": 0.6648
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00619,
+      "synthetic_recall": 0.7282
+     }
+    },
+    "G": {
+     "0.0003": {
+      "bugs_flagged": 37,
+      "real_bugs": 120,
+      "recall": 0.3083,
+      "recall_95ci": [
+       0.233,
+       0.396
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00034,
+      "synthetic_recall": 0.4091
+     },
+     "0.001": {
+      "bugs_flagged": 51,
+      "real_bugs": 120,
+      "recall": 0.425,
+      "recall_95ci": [
+       0.34,
+       0.514
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5775
+     },
+     "0.002": {
+      "bugs_flagged": 61,
+      "real_bugs": 120,
+      "recall": 0.5083,
+      "recall_95ci": [
+       0.42,
+       0.596
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00228,
+      "synthetic_recall": 0.6466
+     },
+     "0.005": {
+      "bugs_flagged": 73,
+      "real_bugs": 120,
+      "recall": 0.6083,
+      "recall_95ci": [
+       0.519,
+       0.691
+      ],
+      "fixes_flagged": 13,
+      "corpus_fpr": 0.00588,
+      "synthetic_recall": 0.7184
+     }
+    },
+    "T": {
+     "0.0003": {
+      "bugs_flagged": 34,
+      "real_bugs": 120,
+      "recall": 0.2833,
+      "recall_95ci": [
+       0.21,
+       0.37
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00032,
+      "synthetic_recall": 0.5499
+     },
+     "0.001": {
+      "bugs_flagged": 54,
+      "real_bugs": 120,
+      "recall": 0.45,
+      "recall_95ci": [
+       0.364,
+       0.539
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00116,
+      "synthetic_recall": 0.6953
+     },
+     "0.002": {
+      "bugs_flagged": 67,
+      "real_bugs": 120,
+      "recall": 0.5583,
+      "recall_95ci": [
+       0.469,
+       0.644
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00235,
+      "synthetic_recall": 0.7495
+     },
+     "0.005": {
+      "bugs_flagged": 73,
+      "real_bugs": 120,
+      "recall": 0.6083,
+      "recall_95ci": [
+       0.519,
+       0.691
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.00503,
+      "synthetic_recall": 0.7841
+     }
+    },
+    "TF": {
+     "0.0003": {
+      "bugs_flagged": 38,
+      "real_bugs": 120,
+      "recall": 0.3167,
+      "recall_95ci": [
+       0.24,
+       0.404
+      ],
+      "fixes_flagged": 7,
+      "corpus_fpr": 0.0004,
+      "synthetic_recall": 0.2416
+     },
+     "0.001": {
+      "bugs_flagged": 56,
+      "real_bugs": 120,
+      "recall": 0.4667,
+      "recall_95ci": [
+       0.38,
+       0.556
+      ],
+      "fixes_flagged": 7,
+      "corpus_fpr": 0.00103,
+      "synthetic_recall": 0.3238
+     },
+     "0.002": {
+      "bugs_flagged": 67,
+      "real_bugs": 120,
+      "recall": 0.5583,
+      "recall_95ci": [
+       0.469,
+       0.644
+      ],
+      "fixes_flagged": 9,
+      "corpus_fpr": 0.00228,
+      "synthetic_recall": 0.3847
+     },
+     "0.005": {
+      "bugs_flagged": 74,
+      "real_bugs": 120,
+      "recall": 0.6167,
+      "recall_95ci": [
+       0.527,
+       0.699
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00517,
+      "synthetic_recall": 0.4893
+     }
+    }
+   },
+   "matched_heldout_fpr": {
+    "D": {
+     "0.0003": {
+      "bugs_flagged": 38,
+      "real_bugs": 120,
+      "recall": 0.3167,
+      "recall_95ci": [
+       0.24,
+       0.404
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.4083
+     },
+     "0.001": {
+      "bugs_flagged": 57,
+      "real_bugs": 120,
+      "recall": 0.475,
+      "recall_95ci": [
+       0.388,
+       0.564
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5824
+     },
+     "0.002": {
+      "bugs_flagged": 66,
+      "real_bugs": 120,
+      "recall": 0.55,
+      "recall_95ci": [
+       0.461,
+       0.636
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.6467
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.6992
+     }
+    },
+    "AFF": {
+     "0.0003": {
+      "bugs_flagged": 15,
+      "real_bugs": 120,
+      "recall": 0.125,
+      "recall_95ci": [
+       0.077,
+       0.196
+      ],
+      "fixes_flagged": 0,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.0563
+     },
+     "0.001": {
+      "bugs_flagged": 15,
+      "real_bugs": 120,
+      "recall": 0.125,
+      "recall_95ci": [
+       0.077,
+       0.196
+      ],
+      "fixes_flagged": 1,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.1135
+     },
+     "0.002": {
+      "bugs_flagged": 19,
+      "real_bugs": 120,
+      "recall": 0.1583,
+      "recall_95ci": [
+       0.104,
+       0.234
+      ],
+      "fixes_flagged": 2,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.155
+     },
+     "0.005": {
+      "bugs_flagged": 26,
+      "real_bugs": 120,
+      "recall": 0.2167,
+      "recall_95ci": [
+       0.152,
+       0.299
+      ],
+      "fixes_flagged": 8,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.2319
+     }
+    },
+    "F": {
+     "0.0003": {
+      "bugs_flagged": 37,
+      "real_bugs": 120,
+      "recall": 0.3083,
+      "recall_95ci": [
+       0.233,
+       0.396
+      ],
+      "fixes_flagged": 9,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.4016
+     },
+     "0.001": {
+      "bugs_flagged": 50,
+      "real_bugs": 120,
+      "recall": 0.4167,
+      "recall_95ci": [
+       0.332,
+       0.506
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5624
+     },
+     "0.002": {
+      "bugs_flagged": 61,
+      "real_bugs": 120,
+      "recall": 0.5083,
+      "recall_95ci": [
+       0.42,
+       0.596
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.6477
+     },
+     "0.005": {
+      "bugs_flagged": 72,
+      "real_bugs": 120,
+      "recall": 0.6,
+      "recall_95ci": [
+       0.511,
+       0.683
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.7185
+     }
+    },
+    "G": {
+     "0.0003": {
+      "bugs_flagged": 33,
+      "real_bugs": 120,
+      "recall": 0.275,
+      "recall_95ci": [
+       0.203,
+       0.361
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.3957
+     },
+     "0.001": {
+      "bugs_flagged": 53,
+      "real_bugs": 120,
+      "recall": 0.4417,
+      "recall_95ci": [
+       0.356,
+       0.531
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.5869
+     },
+     "0.002": {
+      "bugs_flagged": 59,
+      "real_bugs": 120,
+      "recall": 0.4917,
+      "recall_95ci": [
+       0.404,
+       0.58
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.6365
+     },
+     "0.005": {
+      "bugs_flagged": 73,
+      "real_bugs": 120,
+      "recall": 0.6083,
+      "recall_95ci": [
+       0.519,
+       0.691
+      ],
+      "fixes_flagged": 13,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.71
+     }
+    },
+    "T": {
+     "0.0003": {
+      "bugs_flagged": 32,
+      "real_bugs": 120,
+      "recall": 0.2667,
+      "recall_95ci": [
+       0.196,
+       0.352
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.5296
+     },
+     "0.001": {
+      "bugs_flagged": 51,
+      "real_bugs": 120,
+      "recall": 0.425,
+      "recall_95ci": [
+       0.34,
+       0.514
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.6746
+     },
+     "0.002": {
+      "bugs_flagged": 66,
+      "real_bugs": 120,
+      "recall": 0.55,
+      "recall_95ci": [
+       0.461,
+       0.636
+      ],
+      "fixes_flagged": 11,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.7422
+     },
+     "0.005": {
+      "bugs_flagged": 74,
+      "real_bugs": 120,
+      "recall": 0.6167,
+      "recall_95ci": [
+       0.527,
+       0.699
+      ],
+      "fixes_flagged": 12,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.7833
+     }
+    },
+    "TF": {
+     "0.0003": {
+      "bugs_flagged": 35,
+      "real_bugs": 120,
+      "recall": 0.2917,
+      "recall_95ci": [
+       0.218,
+       0.378
+      ],
+      "fixes_flagged": 7,
+      "corpus_fpr": 0.00029,
+      "synthetic_recall": 0.2241
+     },
+     "0.001": {
+      "bugs_flagged": 56,
+      "real_bugs": 120,
+      "recall": 0.4667,
+      "recall_95ci": [
+       0.38,
+       0.556
+      ],
+      "fixes_flagged": 7,
+      "corpus_fpr": 0.001,
+      "synthetic_recall": 0.3225
+     },
+     "0.002": {
+      "bugs_flagged": 64,
+      "real_bugs": 120,
+      "recall": 0.5333,
+      "recall_95ci": [
+       0.444,
+       0.62
+      ],
+      "fixes_flagged": 9,
+      "corpus_fpr": 0.002,
+      "synthetic_recall": 0.3738
+     },
+     "0.005": {
+      "bugs_flagged": 74,
+      "real_bugs": 120,
+      "recall": 0.6167,
+      "recall_95ci": [
+       0.527,
+       0.699
+      ],
+      "fixes_flagged": 10,
+      "corpus_fpr": 0.005,
+      "synthetic_recall": 0.4885
+     }
+    }
+   },
+   "whole_call_matched": {
+    "D": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 9,
+      "buggy_calls": 120,
+      "buggy_caught": 23,
+      "buggy_located": 23,
+      "fixed_calls": 120,
+      "fixed_flagged": 6,
+      "call_fpr": 0.00021,
+      "bug_call_recall": 0.1917,
+      "bug_call_located_95ci": [
+       0.131,
+       0.271
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 40,
+      "buggy_calls": 120,
+      "buggy_caught": 38,
+      "buggy_located": 38,
+      "fixed_calls": 120,
+      "fixed_flagged": 8,
+      "call_fpr": 0.00093,
+      "bug_call_recall": 0.3167,
+      "bug_call_located_95ci": [
+       0.24,
+       0.404
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 83,
+      "buggy_calls": 120,
+      "buggy_caught": 53,
+      "buggy_located": 53,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00193,
+      "bug_call_recall": 0.4417,
+      "bug_call_located_95ci": [
+       0.356,
+       0.531
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 212,
+      "buggy_calls": 120,
+      "buggy_caught": 68,
+      "buggy_located": 67,
+      "fixed_calls": 120,
+      "fixed_flagged": 13,
+      "call_fpr": 0.00493,
+      "bug_call_recall": 0.5667,
+      "bug_call_located_95ci": [
+       0.469,
+       0.644
+      ]
+     }
+    },
+    "AFF": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 14,
+      "buggy_located": 14,
+      "fixed_calls": 120,
+      "fixed_flagged": 0,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.1167,
+      "bug_call_located_95ci": [
+       0.071,
+       0.186
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 42,
+      "buggy_calls": 120,
+      "buggy_caught": 15,
+      "buggy_located": 15,
+      "fixed_calls": 120,
+      "fixed_flagged": 1,
+      "call_fpr": 0.00098,
+      "bug_call_recall": 0.125,
+      "bug_call_located_95ci": [
+       0.077,
+       0.196
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 83,
+      "buggy_calls": 120,
+      "buggy_caught": 16,
+      "buggy_located": 15,
+      "fixed_calls": 120,
+      "fixed_flagged": 1,
+      "call_fpr": 0.00193,
+      "bug_call_recall": 0.1333,
+      "bug_call_located_95ci": [
+       0.077,
+       0.196
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 214,
+      "buggy_calls": 120,
+      "buggy_caught": 20,
+      "buggy_located": 19,
+      "fixed_calls": 120,
+      "fixed_flagged": 2,
+      "call_fpr": 0.00498,
+      "bug_call_recall": 0.1667,
+      "bug_call_located_95ci": [
+       0.104,
+       0.234
+      ]
+     }
+    },
+    "F": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 29,
+      "buggy_located": 29,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.2417,
+      "bug_call_located_95ci": [
+       0.174,
+       0.326
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 40,
+      "buggy_calls": 120,
+      "buggy_caught": 37,
+      "buggy_located": 37,
+      "fixed_calls": 120,
+      "fixed_flagged": 9,
+      "call_fpr": 0.00093,
+      "bug_call_recall": 0.3083,
+      "bug_call_located_95ci": [
+       0.233,
+       0.396
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 84,
+      "buggy_calls": 120,
+      "buggy_caught": 49,
+      "buggy_located": 49,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00195,
+      "bug_call_recall": 0.4083,
+      "bug_call_located_95ci": [
+       0.325,
+       0.498
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 214,
+      "buggy_calls": 120,
+      "buggy_caught": 61,
+      "buggy_located": 61,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00498,
+      "bug_call_recall": 0.5083,
+      "bug_call_located_95ci": [
+       0.42,
+       0.596
+      ]
+     }
+    },
+    "G": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 12,
+      "buggy_calls": 120,
+      "buggy_caught": 28,
+      "buggy_located": 28,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00028,
+      "bug_call_recall": 0.2333,
+      "bug_call_located_95ci": [
+       0.167,
+       0.317
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 42,
+      "buggy_calls": 120,
+      "buggy_caught": 39,
+      "buggy_located": 39,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00098,
+      "bug_call_recall": 0.325,
+      "bug_call_located_95ci": [
+       0.248,
+       0.413
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 85,
+      "buggy_calls": 120,
+      "buggy_caught": 50,
+      "buggy_located": 50,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00198,
+      "bug_call_recall": 0.4167,
+      "bug_call_located_95ci": [
+       0.332,
+       0.506
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 213,
+      "buggy_calls": 120,
+      "buggy_caught": 62,
+      "buggy_located": 61,
+      "fixed_calls": 120,
+      "fixed_flagged": 13,
+      "call_fpr": 0.00496,
+      "bug_call_recall": 0.5167,
+      "bug_call_located_95ci": [
+       0.42,
+       0.596
+      ]
+     }
+    },
+    "T": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 11,
+      "buggy_calls": 120,
+      "buggy_caught": 16,
+      "buggy_located": 16,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00026,
+      "bug_call_recall": 0.1333,
+      "bug_call_located_95ci": [
+       0.084,
+       0.206
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 37,
+      "buggy_calls": 120,
+      "buggy_caught": 32,
+      "buggy_located": 32,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00086,
+      "bug_call_recall": 0.2667,
+      "bug_call_located_95ci": [
+       0.196,
+       0.352
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 84,
+      "buggy_calls": 120,
+      "buggy_caught": 46,
+      "buggy_located": 46,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00195,
+      "bug_call_recall": 0.3833,
+      "bug_call_located_95ci": [
+       0.301,
+       0.473
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 212,
+      "buggy_calls": 120,
+      "buggy_caught": 66,
+      "buggy_located": 66,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00493,
+      "bug_call_recall": 0.55,
+      "bug_call_located_95ci": [
+       0.461,
+       0.636
+      ]
+     }
+    },
+    "TF": {
+     "0.0003": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 10,
+      "buggy_calls": 120,
+      "buggy_caught": 17,
+      "buggy_located": 17,
+      "fixed_calls": 120,
+      "fixed_flagged": 4,
+      "call_fpr": 0.00023,
+      "bug_call_recall": 0.1417,
+      "bug_call_located_95ci": [
+       0.09,
+       0.215
+      ]
+     },
+     "0.001": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 40,
+      "buggy_calls": 120,
+      "buggy_caught": 35,
+      "buggy_located": 35,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00093,
+      "bug_call_recall": 0.2917,
+      "bug_call_located_95ci": [
+       0.218,
+       0.378
+      ]
+     },
+     "0.002": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 83,
+      "buggy_calls": 120,
+      "buggy_caught": 49,
+      "buggy_located": 49,
+      "fixed_calls": 120,
+      "fixed_flagged": 7,
+      "call_fpr": 0.00193,
+      "bug_call_recall": 0.4083,
+      "bug_call_located_95ci": [
+       0.325,
+       0.498
+      ]
+     },
+     "0.005": {
+      "correct_calls": 42977,
+      "correct_calls_flagged": 206,
+      "buggy_calls": 120,
+      "buggy_caught": 65,
+      "buggy_located": 64,
+      "fixed_calls": 120,
+      "fixed_flagged": 11,
+      "call_fpr": 0.00479,
+      "bug_call_recall": 0.5417,
+      "bug_call_located_95ci": [
+       0.444,
+       0.62
+      ]
+     }
+    }
+   }
+  }
+ },
+ "folds": 5,
+ "clean": true,
+ "suspect_rows": 142,
+ "paired_vs_D_at_0.001": {
+  "AFF": {
+   "only_new": 0,
+   "only_D": 38,
+   "both": 15
+  },
+  "F": {
+   "only_new": 5,
+   "only_D": 5,
+   "both": 48
+  },
+  "G": {
+   "only_new": 4,
+   "only_D": 4,
+   "both": 49
+  },
+  "T": {
+   "only_new": 4,
+   "only_D": 2,
+   "both": 51
+  },
+  "TF": {
+   "only_new": 4,
+   "only_D": 2,
+   "both": 51
+  }
+ },
+ "mean_over_seeds": {
+  "D": {
+   "0.0003": {
+    "pair_bugs_flagged": 37.0,
+    "call_bugs_located": 21.0,
+    "protocol_bugs_flagged": 36.67
+   },
+   "0.001": {
+    "pair_bugs_flagged": 56.0,
+    "call_bugs_located": 38.0,
+    "protocol_bugs_flagged": 55.33
+   },
+   "0.002": {
+    "pair_bugs_flagged": 65.0,
+    "call_bugs_located": 52.0,
+    "protocol_bugs_flagged": 66.0
+   },
+   "0.005": {
+    "pair_bugs_flagged": 72.33,
+    "call_bugs_located": 66.0,
+    "protocol_bugs_flagged": 72.0
+   }
+  },
+  "AFF": {
+   "0.0003": {
+    "pair_bugs_flagged": 15.0,
+    "call_bugs_located": 14.0,
+    "protocol_bugs_flagged": 15.0
+   },
+   "0.001": {
+    "pair_bugs_flagged": 15.0,
+    "call_bugs_located": 15.0,
+    "protocol_bugs_flagged": 18.0
+   },
+   "0.002": {
+    "pair_bugs_flagged": 19.0,
+    "call_bugs_located": 15.0,
+    "protocol_bugs_flagged": 24.0
+   },
+   "0.005": {
+    "pair_bugs_flagged": 26.0,
+    "call_bugs_located": 19.0,
+    "protocol_bugs_flagged": 32.0
+   }
+  },
+  "F": {
+   "0.0003": {
+    "pair_bugs_flagged": 36.0,
+    "call_bugs_located": 29.67,
+    "protocol_bugs_flagged": 39.67
+   },
+   "0.001": {
+    "pair_bugs_flagged": 54.33,
+    "call_bugs_located": 38.67,
+    "protocol_bugs_flagged": 56.33
+   },
+   "0.002": {
+    "pair_bugs_flagged": 61.0,
+    "call_bugs_located": 52.0,
+    "protocol_bugs_flagged": 63.67
+   },
+   "0.005": {
+    "pair_bugs_flagged": 72.0,
+    "call_bugs_located": 61.67,
+    "protocol_bugs_flagged": 72.0
+   }
+  },
+  "G": {
+   "0.0003": {
+    "pair_bugs_flagged": 33.0,
+    "call_bugs_located": 28.0,
+    "protocol_bugs_flagged": 37.0
+   },
+   "0.001": {
+    "pair_bugs_flagged": 53.0,
+    "call_bugs_located": 39.0,
+    "protocol_bugs_flagged": 51.0
+   },
+   "0.002": {
+    "pair_bugs_flagged": 59.0,
+    "call_bugs_located": 50.0,
+    "protocol_bugs_flagged": 61.0
+   },
+   "0.005": {
+    "pair_bugs_flagged": 73.0,
+    "call_bugs_located": 61.0,
+    "protocol_bugs_flagged": 73.0
+   }
+  },
+  "T": {
+   "0.0003": {
+    "pair_bugs_flagged": 29.67,
+    "call_bugs_located": 15.0,
+    "protocol_bugs_flagged": 36.33
+   },
+   "0.001": {
+    "pair_bugs_flagged": 53.33,
+    "call_bugs_located": 30.33,
+    "protocol_bugs_flagged": 54.67
+   },
+   "0.002": {
+    "pair_bugs_flagged": 66.0,
+    "call_bugs_located": 48.33,
+    "protocol_bugs_flagged": 68.67
+   },
+   "0.005": {
+    "pair_bugs_flagged": 73.33,
+    "call_bugs_located": 67.0,
+    "protocol_bugs_flagged": 73.0
+   }
+  },
+  "TF": {
+   "0.0003": {
+    "pair_bugs_flagged": 38.0,
+    "call_bugs_located": 17.0,
+    "protocol_bugs_flagged": 40.0
+   },
+   "0.001": {
+    "pair_bugs_flagged": 56.0,
+    "call_bugs_located": 38.33,
+    "protocol_bugs_flagged": 57.0
+   },
+   "0.002": {
+    "pair_bugs_flagged": 65.33,
+    "call_bugs_located": 49.67,
+    "protocol_bugs_flagged": 68.33
+   },
+   "0.005": {
+    "pair_bugs_flagged": 73.33,
+    "call_bugs_located": 65.67,
+    "protocol_bugs_flagged": 73.33
+   }
+  }
+ }
+}

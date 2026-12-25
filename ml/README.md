@@ -6,7 +6,7 @@ The machine-learning part of CodePerch is one small model: it flags calls whose 
 - [Datasets](DATASETS.md): sources, licences, splits and leakage controls
 - [Benchmark report](BENCHMARKS.md): accuracy of the static checks against ground truth, speed and size
 
-**Short version.** Trained on real Java and Python code and real swap fixes from ManySStuBs4J and PySStuBs. Scored on 120 real bugs, each by a model that never saw its project, it catches 47 (39%) while flagging about 1 in 1,000 correct calls. The v0.2 model caught 30 (25%) at a stricter 0.03%. At that stricter budget the two are about equal. It reads names only.
+**Short version.** Trained on real Java and Python code and real swap fixes from ManySStuBs4J and PySStuBs. Scored on 120 real bugs, each by a model that never saw its project, it catches 47 (39%) while flagging about 1 in 1,000 argument pairs from correct calls (about 1 in 400 whole calls). The v0.2 model caught 30 (25%) at a stricter 0.03%. At that stricter budget the two are about equal. It reads names only.
 
 ## Layout
 
@@ -20,7 +20,10 @@ The machine-learning part of CodePerch is one small model: it flags calls whose 
 | `pipeline/names.py` | The 20 features. Must match `docs/pairs.js`; `tests/test_names.py` and `tests-web/checks.mjs` both check it |
 | `pipeline/train_models.py` | Train and compare five models, pick on validation, export `docs/model.js`, write `results/metrics.json` |
 | `pipeline/eval_rules.py`, `verify_argcount.py` | Measure the static checks against CPython, `symtable` and real bugs |
-| `pipeline/run_engine.mjs` | Run the shipped engine from Python scripts |
+| `pipeline/eval_structure.py` | Measure the logic and complexity checks: branch counts against Python's `ast`, real bug/fix pairs, findings per 1,000 lines |
+| `pipeline/eval_pycalls.py` | Measure the Python call check against an oracle built on `ast` and `inspect.Signature.bind`, for the current engine and a git ref |
+| `pipeline/eval_project.py` | Measure the checks across files on installed multi-file projects: import resolution, oracle-checked findings, injected bugs, speed |
+| `pipeline/run_engine.mjs`, `run_metrics.mjs`, `run_project.mjs` | Run the shipped engine from the Python scripts |
 | `benchmark.mjs` | Speed, memory and size, old engine against new |
 | `evaluate.mjs` | The 30-pair hand-written regression set kept from v0.2 |
 | `results/` | The numbers quoted in the docs, as written by the scripts |
@@ -38,10 +41,15 @@ ml/.venv/bin/python ml/pipeline/build_dataset.py
 ml/.venv/bin/python ml/pipeline/train_models.py           # under a minute on a laptop CPU
 ml/.venv/bin/python ml/pipeline/eval_rules.py
 ml/.venv/bin/python ml/pipeline/verify_argcount.py
+ml/.venv/bin/python ml/pipeline/eval_structure.py
+ml/.venv/bin/python ml/pipeline/eval_project.py         # see below
+ml/.venv/bin/python ml/pipeline/eval_pycalls.py
 node ml/benchmark.mjs
 ml/.venv/bin/python -m pytest -q ml/tests
 node tests-web/checks.mjs
 ```
+
+`eval_project.py` reads projects already installed on the machine and downloads nothing. It uses the Python packages in `ml/.venv` (the ten measured were pip, pytest, pluggy, pygments, joblib, narwhals, packaging, scikit-learn, SciPy and NumPy; install the missing ones into the venv to match), npm next to the running `node` (override with `PERCH_NPM`), and the `zod` and `mongodb` sources in a `node_modules` folder given by `PERCH_TS_MODULES`. Projects that are not present are skipped and the report lists the ones used.
 
 Seeds are fixed, so the same downloads give the same split and model. GitHub occasionally removes files, so a later fetch may get slightly fewer; the counts are printed. After retraining, review the diff in `docs/model.js` and rebuild the Mac app.
 

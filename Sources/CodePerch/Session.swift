@@ -17,6 +17,9 @@ final class Session: ObservableObject {
   @Published var selected: String?
   @Published var filter: Kind?
   @Published var muted = Set<String>()
+  /// Feedback on findings, kept on this Mac (docs/feedback.js through JavaScriptCore).
+  var feedback = Feedback()
+  @Published var learned = 0
   @Published var showRequest = false
   @Published var showInfo = false
   @Published var changed = 0
@@ -29,15 +32,47 @@ final class Session: ObservableObject {
   private var reviewEpoch = UUID()
   private var job: Task<Void, Never>?
   private var timer: Timer?
-  var all: [Finding] {
-    let fresh = ai.filter { !muted.contains($0.id) }
+  /// Which project hidden rules belong to: a private folder id, "demo", or a session id that is never saved.
+  var workspace = Feedback.sessionID()
+  /// The engine's order before feedback (dismissed notes removed).
+  var base: [Finding] {
+    let fresh = ai.filter { !muted.contains($0.muteKey) }
     return fresh
       + report.findings.filter { local in
-        !muted.contains(local.id)
+        !muted.contains(local.muteKey)
           && !fresh.contains(where: {
             $0.line == local.line && $0.path == local.path && $0.kind == local.kind
           })
       }
+  }
+  var all: [Finding] {
+    _ = learned
+    return feedback.order(base, project: workspace)
+  }
+  /// Explanations for the shown notes, compared with the engine's order of the same notes.
+  var explanations: [String: Feedback.Explanation] {
+    let shown = visible, ids = Set(shown.map(\.id))
+    return feedback.explain(base: base.filter { ids.contains($0.id) }, ranked: shown)
+  }
+  func reason(_ n: Finding) -> String? { explanations[n.id]?.reason }
+  func give(_ n: Finding, _ verdict: Feedback.Verdict) {
+    feedback.record(n, feedback.verdict(n) == verdict ? nil : verdict)
+    learned += 1
+  }
+  func hideRule(_ n: Finding) {
+    feedback.hideRule(n.rule, project: workspace)
+    selected = nil
+    learned += 1
+  }
+  func showHidden() {
+    muted = []
+    filter = nil
+    for rule in feedback.hiddenRules(project: workspace) { feedback.hideRule(rule, project: workspace, hidden: false) }
+    learned += 1
+  }
+  func resetFeedback() {
+    feedback.reset()
+    learned += 1
   }
   var visible: [Finding] { all.filter { filter == nil || filter == $0.kind.group } }
   var active: Finding? { visible.first(where: { $0.id == selected }) ?? visible.first }
@@ -71,15 +106,18 @@ final class Session: ObservableObject {
       load(
         URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(
           "Demo"))
+      workspace = "demo"
       return
     }
     load(url)
+    workspace = "demo"
   }
   func stop() {
     scanEpoch = UUID()
     scanning = false
     cancelReview()
     folder = nil
+    workspace = Feedback.sessionID()
     report = Report()
     ai = []
     showInfo = false
@@ -98,6 +136,7 @@ final class Session: ObservableObject {
     scanEpoch = UUID()
     scanning = false
     folder = url
+    workspace = Feedback.folderID(url)
     report = Report()
     selected = nil
     filter = nil
@@ -133,8 +172,9 @@ final class Session: ObservableObject {
       case .success(let fresh):
         warnings = ""
         if report.sources != fresh.sources {
-          let old = Set(report.findings.map(\.id))
-          let added = fresh.findings.filter { !old.contains($0.id) }
+          // Compared by dismissal key, so a finding that only moved lines is not "new".
+          let old = Set(report.findings.map(\.muteKey))
+          let added = fresh.findings.filter { !old.contains($0.muteKey) }
           if !report.sources.isEmpty {
             changed = added.count
             if let first = added.first {
@@ -149,7 +189,7 @@ final class Session: ObservableObject {
           }
           cancelReview()
           ai = []
-          muted = muted.intersection(old.intersection(Set(fresh.findings.map(\.id))))
+          muted = muted.intersection(Set(fresh.findings.map(\.muteKey)))
           showRequest = false
         }
         report = fresh

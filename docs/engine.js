@@ -10,10 +10,31 @@ globalThis.PerchEngine = (() => {
   const CERTAINTY = {confirmed: 0, likely: 1, possible: 2}
 
   // ---- masking: strings and comments become placeholders, columns are kept
+  // Finds the end of a template literal from position i. `st` is a stack carried across lines: 'T'
+  // for template text, a number for the brace depth inside ${...}, where strings and nested
+  // templates can appear. Returns the index just after the closing backtick, or -1 (still open).
+  function templateEnd(line, i, st) {
+    while (i < line.length) {
+      const top = st[st.length - 1], c = line[i]
+      if (top === 'T') {
+        if (c === '\\') i += 2
+        else if (c === '`') { st.pop(); i++; if (!st.length) return i }
+        else if (c === '$' && line[i + 1] === '{') { st.push(0); i += 2 }
+        else i++
+      } else if (c === '`') { st.push('T'); i++ }
+      else if (c === '"' || c === "'") { i++; while (i < line.length && line[i] !== c) i += line[i] === '\\' ? 2 : 1; i++ }
+      else if (c === '{') { st[st.length - 1]++; i++ }
+      else if (c === '}') { if (top === 0) st.pop(); else st[st.length - 1]--; i++ }
+      else i++
+    }
+    return -1
+  }
   function clean(lines, python) {
     let block = '', quote = ''  // quote: a string continued with a trailing backslash
-    return lines.map(line => {
+    const tpl = []  // open template literal (see templateEnd)
+    return lines.map((line, row) => {
       let out = '', i = 0
+      if (row === 0 && !python && line.startsWith('#!')) return ''  // a shebang line is not code
       if (quote) {
         while (i < line.length) {
           if (line[i] === '\\') i += 2
@@ -23,7 +44,12 @@ globalThis.PerchEngine = (() => {
         out = ' '.repeat(Math.min(i, line.length))
       }
       for (; i < line.length;) {
-        if (block) {
+        if (tpl.length) {
+          const end = templateEnd(line, i, tpl)
+          if (end < 0) return out + ' '.repeat(line.length - i)
+          out += ' '.repeat(end - i)
+          i = end
+        } else if (block) {
           const end = line.indexOf(block, i)
           if (end < 0) return out + ' '.repeat(line.length - i)
           out += ' '.repeat(end + block.length - i)
@@ -34,7 +60,7 @@ globalThis.PerchEngine = (() => {
         else if (python && (line.startsWith('"""', i) || line.startsWith("'''", i))) {
           block = line.slice(i, i + 3); i += 3; out += '   '
         } else if (line.charCodeAt(i) === 96 && !python) {
-          block = line[i++]; out += ' '
+          tpl.push('T'); i++; out += ' '
         } else if (line[i] === '"' || line[i] === "'") {
           const q = line[i], start = i++
           let closed = false
@@ -148,14 +174,26 @@ globalThis.PerchEngine = (() => {
 
   // ---- JavaScript syntax: a real parser (acorn) for plain .js/.mjs/.cjs
   function jsSyntax(text, ext) {
+    if (!/^(js|mjs|cjs)$/.test(ext)) return null
+    // @babel/parser when it is loaded: on 11,700 real files and 2,000 injected errors it found every
+    // error acorn found, with no false errors (ml/results/js_parsers.json), and the semantic checks
+    // then reuse the same parse. acorn remains for hosts that load only it.
+    if (globalThis.PerchSemantic && globalThis.babelParser) return PerchSemantic.syntaxError(text, ext)
     const acorn = globalThis.acorn
-    if (!acorn || !/^(js|mjs|cjs)$/.test(ext)) return null
+    if (!acorn) return null
     const options = {ecmaVersion: 'latest', allowHashBang: true, allowAwaitOutsideFunction: true, locations: true}
     let first
     for (const sourceType of ext === 'cjs' ? ['script'] : ['module', 'script']) {
       try { acorn.parse(text, {...options, sourceType}); return null } catch (e) { first = first || e }
     }
+    // React projects put JSX in .js files: if the JSX-aware parser reads it cleanly, it is not an error.
+    if (globalThis.PerchSemantic && globalThis.babelParser && /<[A-Za-z>]/.test(text) && !PerchSemantic.syntaxError(text, 'jsx')) return null
     return {line: first.loc ? first.loc.line : 1, message: String(first.message).replace(/\s*\(\d+:\d+\)$/, '')}
+  }
+  // TypeScript, TSX and JSX: @babel/parser through docs/semantic.js, when it is loaded.
+  function tsSyntax(text, ext) {
+    if (!globalThis.PerchSemantic || !globalThis.babelParser || !/^(ts|tsx|jsx)$/.test(ext)) return null
+    return PerchSemantic.syntaxError(text, ext)
   }
 
   // ---- Python names, for argument-count and misspelling checks
@@ -252,12 +290,59 @@ globalThis.PerchEngine = (() => {
     const lines = clean(raw, py)
     const notes = []
     const counts = new Map()
+    // Names this file defines for itself. A rule about a built-in (NaN, parseInt, Array, sorted, range,
+    // len) steps aside when the file declares its own: const Math = {...} is not Math.
+    let declared = null
+    const own = name => {
+      if (!declared) {
+        declared = new Set()
+        const all = lines.join('\n')
+        const re = py ? /^[ \t]*(?:def|class)\s+([A-Za-z_]\w*)|^[ \t]*([A-Za-z_]\w*)\s*(?::[^=\n]*)?=(?!=)|\bimport\s+[\w.]+\s+as\s+(\w+)|^[ \t]*from\s+\S+\s+import\s+([^\n#]+)/gm
+          : /\b(?:const|let|var|function\*?|class)\s+([A-Za-z_$][\w$]*)|\bimport\s+([A-Za-z_$][\w$]*)|\bimport\s*\{([^}]*)\}|\bas\s+([A-Za-z_$][\w$]*)/g
+        for (const m of all.matchAll(re)) for (const g of m.slice(1)) if (g) for (const part of g.split(',')) { const w = part.trim().split(/\s+as\s+|\s+/).pop().replace(/[()]/g, ''); if (w) declared.add(w) }
+      }
+      return declared.has(name)
+    }
+    // Python: is `name` bound where line i runs? A module-level binding counts everywhere; a parameter
+    // or binding inside a def counts only for lines inside that def.
+    const binds = name => new RegExp('^\\s*(?:(?:async\\s+)?def|class)\\s+' + name + '\\b|^\\s*' + name + '\\s*(?::[^=]*)?=(?!=)|\\bimport\\s+[\\w.]+\\s+as\\s+' + name + '\\b|^\\s*import\\s+' + name + '\\b|^\\s*from\\s+\\S+\\s+import\\s+(?:.*[\\s,(])?' + name + '\\b|^\\s*for\\s+(?:[\\w\\s,()]*[\\s,(])?' + name + '\\s*(?:,|\\)|\\bin\\b)')
+    const depth = k => lines[k].match(/^\s*/)[0].length
+    const ownAt = (name, i) => {
+      if (!py) return own(name)
+      const re = binds(name)
+      for (let k = 0; k < lines.length; k++) if (lines[k].trim() && depth(k) === 0 && re.test(lines[k])) return true
+      let min = depth(i)
+      for (let k = i - 1; k >= 0 && min > 0; k--) {
+        if (!lines[k].trim() || depth(k) >= min) continue
+        min = depth(k)
+        const head = /^\s*(?:async\s+)?def\s+\w+\s*\(([^)]*)/.exec(lines[k])
+        if (!head) continue
+        if (head[1].split(',').some(p => p.replace(/[*\s]/g, '').split(/[:=]/)[0] === name)) return true
+        for (let j = k + 1; j < lines.length && (!lines[j].trim() || depth(j) > depth(k)); j++) if (lines[j].trim() && re.test(lines[j])) return true
+      }
+      return false
+    }
+    // A suggested correction: the pattern is matched on the masked line (strings and comments blanked,
+    // columns kept), and the edit is applied to the same columns of the original line, so string
+    // literals, comments and spacing come through unchanged. make() receives the original text of the
+    // match and of each group. Returns {line}, which add() checks before it is shown.
+    const fix = (i, re, make) => {
+      const m = new RegExp(re.source, re.flags.replace(/[gyd]/g, '') + 'd').exec(lines[i])
+      if (!m) return ''
+      const r = raw[i], [s, e] = m.indices[0]
+      const out = make(...m.indices.map(x => x ? r.slice(x[0], x[1]) : undefined))
+      return typeof out === 'string' ? {line: r.slice(0, s) + out + r.slice(e)} : ''
+    }
+    let builtin = null  // set around add() by rules that depend on a JavaScript built-in name
+    let fallback = false  // set around add() by line rules that the syntax-tree checks replace when a tree is available
+    const fallbacks = []  // findings of fallback rules, kept aside so they don't use up the limits below
     function add(i, kind, severity, certainty, title, reason, why, action, suggestion = '', rule = title) {
+      if (fallback) { fallbacks.push({path, line: i + 1, kind, severity, certainty, title, reason, why, action, suggestion, rule, ...(builtin ? {builtin} : {})}); return }
       if (notes.length >= 40) return
       const per = (counts.get(rule) || 0) + 1
       counts.set(rule, per)
       if (per > 5) return  // one rule should not flood a file
-      notes.push({path, line: i + 1, kind, severity, certainty, title, reason, why, action, suggestion, rule})
+      notes.push({path, line: i + 1, kind, severity, certainty, title, reason, why, action, suggestion, rule, ...(builtin ? {builtin} : {})})
     }
     const near5 = (i, re) => lines.slice(Math.max(0, i - 6), i + 1).some(l => re.test(l))
 
@@ -269,11 +354,12 @@ globalThis.PerchEngine = (() => {
         'Python refuses to run a file with a syntax error, so nothing in it runs.', e.action, '', 'python-syntax')
       syntaxOk = !errors.length
     } else if (js) {
-      const e = jsSyntax(text, ext)
+      const e = jsSyntax(text, ext) || tsSyntax(text, ext)
       if (e) {
         syntaxOk = false
-        add(Math.min(e.line, raw.length) - 1, 'Error', 'high', 'confirmed', 'Syntax error', 'The JavaScript parser stopped here: ' + e.message + '.',
-          'The file will not load, so none of its code runs.', 'Fix the code at or just before this position.', '', 'js-syntax')
+        const which = /^tsx?$/.test(ext) ? 'TypeScript' : ext === 'jsx' ? 'JSX' : 'JavaScript'
+        add(Math.min(e.line, raw.length) - 1, 'Error', 'high', 'confirmed', 'Syntax error', 'The ' + which + ' parser stopped here: ' + e.message + '.',
+          which === 'TypeScript' ? 'The compiler rejects the file, so it will not build.' : 'The file will not load, so none of its code runs.', 'Fix the code at or just before this position.', '', 'js-syntax')
       }
     }
 
@@ -283,33 +369,11 @@ globalThis.PerchEngine = (() => {
         notes.push({...n, path, severity: n.falseAlarms && n.falseAlarms.count * 2000 <= n.falseAlarms.of ? 'high' : 'medium', rule: 'ml-argument-order'})
     }
 
-    // Python argument counts against same-file definitions (certain at runtime).
-    if (py && syntaxOk) {
-      const defs = pyDefs(lines)
-      lines.forEach((line, i) => {
-        if (/^\s*(?:async\s+)?(?:def|class)\b/.test(line)) return
-        for (const m of line.matchAll(/(?:^|[^.\w])((?:self\.)?\w+)\s*\(/g)) {
-          const d = defs.get(m[1])
-          if (!d || d.line === i || PY_BUILTINS.has(m[1])) continue
-          let depth = 0, k = m.index + m[0].length - 1, end = -1
-          for (; k < line.length; k++) { if (line[k] === '(') depth++; else if (line[k] === ')' && --depth === 0) { end = k; break } }
-          if (end < 0) continue
-          const inner = line.slice(m.index + m[0].length, end)
-          const args = inner.trim() ? splitArgs(inner) : []
-          if (args.some(a => a.startsWith('*'))) continue
-          const positional = args.filter(a => !/^\w+\s*=[^=]/.test(a)).length, keywords = args.length - positional
-          const name = m[1].replace('self.', '')
-          // A self.method call may reach an override in a subclass elsewhere.
-          const sure = m[1].startsWith('self.') ? 'likely' : 'confirmed'
-          if (!m[1].startsWith('self.') && new RegExp('^\\s*' + name + '\\s*=[^=]', 'm').test(lines.join('\n'))) continue
-          if (!d.variadic && positional > d.max)
-            add(i, 'Bug risk', 'high', sure, 'Too many arguments', name + ' takes ' + d.max + ' positional argument' + (d.max === 1 ? '' : 's') + ' (line ' + (d.line + 1) + '), but this call passes ' + positional + '.',
-              'Python raises TypeError when this line runs.', 'Remove the extra argument or add the parameter to the definition.', '', 'py-arg-count')
-          else if (positional + keywords < d.required && !keywords)
-            add(i, 'Bug risk', 'high', sure, 'Missing argument', name + ' needs ' + d.required + ' argument' + (d.required === 1 ? '' : 's') + ' (line ' + (d.line + 1) + '), but this call passes ' + positional + '.',
-              'Python raises TypeError when this line runs.', 'Pass the missing value or give the parameter a default.', '', 'py-arg-count')
-        }
-      })
+    // Python calls against same-file definitions: scope-aware resolution and
+    // CPython's argument binding (docs/project.js).
+    if (py && syntaxOk && globalThis.PerchProject) {
+      for (const f of PerchProject.pythonCalls(lines, raw))
+        add(f.line, 'Bug risk', 'high', f.certainty, f.title, f.reason, 'Python raises TypeError when this line runs.', f.action, '', 'py-arg-count')
     }
 
     // Misspelled names: used once, never defined, one edit away from a defined name.
@@ -331,7 +395,7 @@ globalThis.PerchEngine = (() => {
           flagged.add(name)
           add(i, 'Bug risk', 'medium', 'possible', 'Name may be misspelled', name + ' is used here but never defined in this file. ' + match + ' is defined and differs by one character.',
             py ? 'Python raises NameError when this line runs.' : 'This throws ReferenceError, or silently reads undefined on a global object.',
-            'If you meant ' + match + ', rename it here. If ' + name + ' comes from elsewhere, import it explicitly.', line.trim().replace(new RegExp('\\b' + name + '\\b'), match), 'misspelled-name')
+            'If you meant ' + match + ', rename it here. If ' + name + ' comes from elsewhere, import it explicitly.', fix(i, new RegExp('(?<![\\w$.])' + name.replace(/\$/g, '\\$') + '(?![\\w$])'), () => match), 'misspelled-name')
         }
       })
     }
@@ -344,15 +408,18 @@ globalThis.PerchEngine = (() => {
       if (!l) continue
       const next = (lines[i + 1] || '').trim()
       const indent = lines[i].match(/^\s*/)[0].length
-      // loop tracking
+      // loop tracking. A loop's header line belongs to the code around the loop, and is still checked
+      // (until 3.8.1 it was skipped, which hid range(len(x) + 1) and i <= a.length in braced headers).
+      let opensLoop = false
       if (py) {
         while (loopStack.length && indent <= loopStack[loopStack.length - 1]) loopStack.pop()
-        if (/^(?:async\s+)?(?:for|while)\b.*:\s*$/.test(l)) { loopStack.push(indent); continue }
+        opensLoop = /^(?:async\s+)?(?:for|while)\b.*:\s*$/.test(l)
       } else if (js) {
-        if (/^(?:for|while)\s*\(|\.forEach\(/.test(l) && l.endsWith('{')) { loopStack.push(indent); continue }
+        opensLoop = /^(?:for|while)\s*\(|\.forEach\(/.test(l) && l.endsWith('{')
         if (loopStack.length && /^}/.test(l) && indent <= loopStack[loopStack.length - 1]) { loopStack.pop(); continue }
       }
       const inLoop = loopStack.length > 0
+      if (opensLoop) loopStack.push(indent)
 
       // ---------------- correctness
       if ((js || ['swift', 'java', 'kt', 'cs'].includes(ext)) && /\bcatch\b/.test(l) && /\bcatch\s*(?:\([^)]*\)\s*)?\{\s*\}/.test(l + ' ' + next))
@@ -363,7 +430,7 @@ globalThis.PerchEngine = (() => {
           'Errors disappear, so a later failure shows up far from its cause.', 'Handle the expected exception or let the caller decide how to recover.')
       else if (py && /^except\s*:/.test(l))
         add(i, 'Bug risk', 'medium', 'likely', 'Bare except', 'A bare except also catches KeyboardInterrupt and SystemExit.',
-          'Ctrl+C and normal shutdown can be swallowed, and real bugs get hidden.', 'Catch Exception or the specific error you expect.', 'except Exception:')
+          'Ctrl+C and normal shutdown can be swallowed, and real bugs get hidden.', 'Catch Exception or the specific error you expect.', fix(i, /\bexcept\s*:/, () => 'except Exception:'))
       if (py && /^(?:async )?def\s+\w+\s*\(.*=\s*(?:\[\]|\{\}|set\(\))\s*[,)]/.test(l))
         add(i, 'Bug risk', 'medium', 'likely', 'Shared mutable default', 'Python creates this default object once and reuses it across calls.',
           'A change made in one call leaks into the next call.', 'Default to None and create the container inside the function. Test two consecutive calls.')
@@ -379,30 +446,62 @@ globalThis.PerchEngine = (() => {
           add(i, 'Logic', 'medium', 'likely', 'Value compared with itself', m[1] + ' ' + m[2] + ' ' + m[3] + ' compares a value with itself.',
             'The result is always the same (except for NaN), so the check does nothing useful.', 'Compare against the value you meant, for example a different variable or field.')
       }
-      if (js && /[!=]==?\s*NaN\b|\bNaN\s*[!=]==?/.test(l))
+      // Without a syntax tree only: the tree check (semantic.js) knows the operand's extent, so it can
+      // suggest Number.isNaN(x + y). A regex can't, so this fallback suggests nothing.
+      if (js && /[!=]==?\s*NaN\b|\bNaN\s*[!=]==?/.test(l) && (builtin = 'NaN') && (fallback = true))
         add(i, 'Logic', 'high', 'confirmed', 'Comparison with NaN', 'NaN is not equal to anything, including itself.',
-          'This comparison is always false (or always true with !==).', 'Use Number.isNaN(value).', l.replace(/([\w$.]+)\s*===?\s*NaN|NaN\s*===?\s*([\w$.]+)/, (s, a, b) => 'Number.isNaN(' + (a || b) + ')'))
-      if (py && /\bis\s+(?:not\s+)?(?:-?\d|Q)/.test(l))
+          'This comparison is always false (or always true with !==).', 'Use Number.isNaN(value).')
+      builtin = null; fallback = false
+      // The masked line shows every string as Q; a real name such as Q or Qty is told apart by the
+      // original line, which has a quote at a placeholder's column.
+      const literalIs = py && [...lines[i].matchAll(/\bis(\s+not)?\s+(-?\d|Q)/dg)].find(m => m[2] !== 'Q' || /["']/.test(raw[i][m.indices[2][0]] || ''))
+      if (literalIs)
         add(i, 'Logic', 'high', 'likely', 'Identity used for a value', 'is checks whether two names point to the same object, not whether values are equal.',
-          'Small numbers and short strings may pass by accident, then fail for other values.', 'Use == or != for values. Keep is for None, True and False.', l.replace(/\bis not\b/, '!=').replace(/\bis\b/, '=='))
+          'Small numbers and short strings may pass by accident, then fail for other values.', 'Use == or != for values. Keep is for None, True and False.',
+          {line: raw[i].slice(0, literalIs.index) + (literalIs[1] ? '!=' : '==') + raw[i].slice(literalIs.indices[1] ? literalIs.indices[1][1] : literalIs.index + 2)})
       if (py && /[!=]=\s*None\b/.test(l))
         add(i, 'Cleanup', 'low', 'likely', 'Compare None with is', '== None can be overridden by a class and is slower to read.',
-          'Objects with a custom __eq__ can make == None return the wrong answer.', 'Use is None or is not None.', l.replace(/!=\s*None/, 'is not None').replace(/==\s*None/, 'is None'))
-      if (js && /\bfor\s*\(\s*(?:let|var)?\s*(\w+)\s*=\s*0\s*;\s*\1\s*<=\s*([\w$.]+)\.length\s*;/.test(l))
+          'Objects with a custom __eq__ can make == None return the wrong answer.', 'Use is None or is not None.',
+          fix(i, /\s*([!=])=\s*None\b/, (s, op) => op === '!' ? ' is not None' : ' is None'))
+      const pastEnd = js && l.match(/\bfor\s*\(\s*(?:let|var)?\s*(\w+)\s*=\s*0\s*;\s*\1\s*<=\s*([\w$.]+)\.length\s*;/)
+      // Skip it when the body checks the index against the length first: the extra pass is on purpose
+      // (path parsers use i === length as an end marker).
+      const endMarker = pastEnd && (() => { const idx = pastEnd[1], arr = pastEnd[2].replace(/[.$]/g, '\\$&')
+        const guard = new RegExp('\\b' + idx + '\\s*(?:<|!==?|===?|>=)\\s*' + arr + '\\.length\\b|\\b' + arr + '\\.length\\s*(?:>|!==?|===?|<=)\\s*' + idx + '\\b')
+        // Only a comparison before the first read of arr[idx] counts; one after it protects nothing.
+        const read = new RegExp('(?<![\\w$.])' + arr + '\\s*\\[\\s*' + idx + '\\s*\\]')
+        for (const x of [l.slice(pastEnd.index + pastEnd[0].length), ...lines.slice(i + 1, i + 9)]) {
+          const at = x.search(read), before = at < 0 ? x : x.slice(0, at)
+          if (guard.test(before)) return true
+          if (at >= 0) return false
+        }
+        return false })()
+      // Without a syntax tree only (the tree check follows the loop body's control flow); here a
+      // comparison of the index with the length in the next lines is taken as an end marker.
+      if (pastEnd && !endMarker && (fallback = true))
         add(i, 'Logic', 'high', 'likely', 'Loop runs one step too far', 'The loop runs while the index is <= length, so the last pass reads past the end.',
-          'The final iteration reads undefined, which can crash or add a bad value.', 'Use < instead of <=.', l.replace(/<=\s*([\w$.]+\.length)/, '< $1'))
-      if (py && /\brange\(\s*len\(\s*(\w+)\s*\)\s*\+\s*1\s*\)/.test(l))
+          'The final iteration reads undefined, which can crash or add a bad value.', 'Use < instead of <=.', fix(i, /<=(\s*[\w$.]+\.length\b)/, (s, len) => '<' + len))
+      fallback = false
+      if (py && /\brange\(\s*len\(\s*(\w+)\s*\)\s*\+\s*1\s*\)/.test(l) && !ownAt('range', i) && !ownAt('len', i))
         add(i, 'Logic', 'high', 'possible', 'Range may run past the end', 'range(len(x) + 1) yields one index more than x has.',
           'Indexing x with the last value raises IndexError.', 'Use range(len(x)) unless you really need the extra value.')
-      if (/\.(?:indexOf|find)\([^)]*\)\s*>\s*0\b/.test(l) && (js || py))
+      // indexOf, findIndex and search return a position (-1 when missing); Array.find returns the element
+      // itself, so .find(...) > 0 is a different question in JavaScript. Python's str.find returns a position.
+      const searchAt = js ? /(\.(?:indexOf|lastIndexOf|findIndex|search)\([^()]*\)\s*)>(\s*)0\b/ : /(\.(?:find|rfind|index)\([^()]*\)\s*)>(\s*)0\b/
+      if ((js || py) && searchAt.test(l))
         add(i, 'Logic', 'medium', 'likely', 'First position is missed', 'A match at position 0 returns 0, and this check treats it as not found.',
-          'An item or substring at the very start is silently ignored.', js ? 'Compare with >= 0, or use includes().' : 'Compare with >= 0, or use the in operator.', l.replace(/>\s*0\b/, '>= 0'))
-      if (js && /\.map\(\s*parseInt\s*\)/.test(l))
+          'An item or substring at the very start is silently ignored.', js ? 'Compare with >= 0, or use includes().' : 'Compare with >= 0, or use the in operator.',
+          fix(i, searchAt, (s, call, sp) => call + '>=' + sp + '0'))
+      builtin = null
+      if (js && /\.map\(\s*parseInt\s*\)/.test(l) && (builtin = 'parseInt'))
         add(i, 'Bug risk', 'high', 'confirmed', 'parseInt receives the index as radix', 'map passes (value, index), and parseInt reads the index as the number base.',
-          "['1', '2', '3'].map(parseInt) gives [1, NaN, NaN].", 'Pass a function: .map(s => parseInt(s, 10)) or .map(Number).', l.replace(/\.map\(\s*parseInt\s*\)/, '.map(Number)'))
-      if (js && /new\s+Array\([^)]*\)\.fill\(\s*(?:\[|\{|new\s)/.test(l))
+          "['1', '2', '3'].map(parseInt) gives [1, NaN, NaN].", 'Pass a function: .map(s => parseInt(s, 10)), or .map(Number) if the strings are plain numbers.',
+          fix(i, /\.map\(\s*parseInt\s*\)/, () => '.map(s => parseInt(s, 10))'))
+      builtin = null
+      if (js && /new\s+Array\([^)]*\)\.fill\(\s*(?:\[|\{|new\s)/.test(l) && (builtin = 'Array'))
         add(i, 'Bug risk', 'high', 'likely', 'Every slot shares one object', 'fill puts the same array or object into every slot.',
           'Changing one row changes all of them.', 'Create one per slot: Array.from({length: n}, () => []).')
+      builtin = null
       if (py && /\[\s*\[[^\]]*\]\s*\*\s*[\w.]+\s*\]\s*\*\s*[\w.]+/.test(l))
         add(i, 'Bug risk', 'high', 'likely', 'Rows share one list', 'Multiplying a list of lists repeats references to the same inner list.',
           'Setting grid[0][0] changes the first cell of every row.', 'Build rows separately: [[0] * width for _ in range(height)].')
@@ -450,7 +549,7 @@ globalThis.PerchEngine = (() => {
           'Reading a property of undefined throws TypeError.', 'Check the result, or use ?. and a fallback.')
 
       // ---------------- performance and unnecessary work
-      if ((js && /\.sort\([^;]*\)\s*\[\s*0\s*\]/.test(l)) || (py && /\bsorted\([^;]*\)\s*\[\s*(?:0|-1)\s*\]/.test(l)) ||
+      if ((js && /\.sort\([^;]*\)\s*\[\s*0\s*\]/.test(l)) || (py && /\bsorted\([^;]*\)\s*\[\s*(?:0|-1)\s*\]/.test(l) && !ownAt('sorted', i)) ||
           (ext === 'swift' && /\.sorted\(\)\.(first|last)\b/.test(l)))
         add(i, 'Performance', 'low', 'likely', 'Full sort for one item', 'The whole collection is ordered just to pick one value.' + (js ? ' Array.sort also changes the original array.' : ''),
           'Sorting is O(n log n); one pass is O(n), and an in-place sort can surprise other code using the array.', 'Use a single pass to find the minimum or maximum if you only need one result. Check ties, ordering and empty input.')
@@ -475,21 +574,26 @@ globalThis.PerchEngine = (() => {
       if (inLoop && js && /\bawait\b/.test(l) && /\bfetch\(|\bawait\s+\w+\.(?:get|post|query|find)\(/.test(l))
         add(i, 'Performance', 'low', 'possible', 'Requests run one at a time', 'Each loop pass waits for the previous request to finish.',
           'Ten 200 ms requests take 2 seconds instead of about 200 ms.', 'If the requests are independent, start them together with Promise.all.')
-      if (js && /JSON\.parse\(\s*JSON\.stringify\(/.test(l))
+      if (js && /JSON\.parse\(\s*JSON\.stringify\(/.test(l) && (builtin = 'JSON'))
         add(i, 'Performance', 'low', 'likely', 'Deep copy through JSON', 'Serialising to text and back copies the value slowly.',
-          'Dates become strings, and Map, Set, undefined and functions are lost.', 'Use structuredClone(value) where it is available.', l.replace(/JSON\.parse\(\s*JSON\.stringify\(([^()]*)\)\s*\)/, 'structuredClone($1)'))
+          'Dates become strings, and Map, Set, undefined and functions are lost.', 'Use structuredClone(value) where it is available.',
+          fix(i, /JSON\.parse\(\s*JSON\.stringify\(([^()]*)\)\s*\)/, (s, v) => v.trim() ? 'structuredClone(' + v.trim() + ')' : null))
+      builtin = null
       if (py && /\blen\(\s*list\(|\blist\(([^()]*)\)\s*\[\s*0\s*\]/.test(l))
         add(i, 'Performance', 'low', 'likely', 'Whole list built to read one thing', 'A full list is created just to count it or read its first item.',
           'This uses memory proportional to the input for no reason.', 'Use next(iter(x)) for the first item, or sum(1 for _ in x) to count.')
       if (py && /\bin\s+\w+\.keys\(\)/.test(l))
         add(i, 'Cleanup', 'low', 'likely', 'Unnecessary .keys()', 'Membership and iteration on a dict already use its keys.',
-          'The extra call adds noise and, in Python 2 style code, a copy.', 'Drop .keys().', l.replace(/\.keys\(\)/, ''))
+          'The extra call adds noise and, in Python 2 style code, a copy.', 'Drop .keys().', fix(i, /(\bin\s+\w+)\.keys\(\)/, (s, head) => head))
 
       // ---------------- security
       if ((js && /(?:^|[^\w$.])eval\s*\(|\bnew\s+Function\s*\(/.test(l)) || (py && /(?:^|[^\w.])(?:eval|exec)\s*\(/.test(l)))
         add(i, 'Security', 'high', 'likely', 'Code built from text is executed', 'eval/exec runs a string as code.',
           'If any part of that string comes from a user, file or network, they can run their own code.', py ? 'Use ast.literal_eval for literals, or a dict of allowed operations.' : 'Use JSON.parse for data, or a lookup table of allowed functions.')
-      if (js && /\.(?:innerHTML|outerHTML)\s*\+?=/.test(l) && (/\.(?:inner|outer)HTML\s*\+?=.*\$\{/.test(r) || !/\.(?:inner|outer)HTML\s*\+?=\s*(?:Q\s*)?;?$/.test(l)))
+      // a fixed string literal (a quote in the original where the masked line shows Q) is safe; a name such as Q is not
+      const htmlTail = js && /\.(?:inner|outer)HTML\s*\+?=\s*(Q\s*)?;?$/d.exec(lines[i])
+      const htmlConstant = htmlTail && (!htmlTail.indices[1] || /["']/.test(raw[i][htmlTail.indices[1][0]] || ''))
+      if (js && /\.(?:innerHTML|outerHTML)\s*\+?=/.test(l) && (/\.(?:inner|outer)HTML\s*\+?=.*\$\{/.test(r) || !htmlConstant))
         add(i, 'Security', 'high', 'likely', 'HTML built from a variable', 'innerHTML parses the assigned value as HTML.',
           'Text from users or the network can inject scripts (cross-site scripting).', 'Use textContent for text, or build elements with createElement.')
       if (/^(jsx|tsx)$/.test(ext) && /dangerouslySetInnerHTML/.test(l))
@@ -510,7 +614,7 @@ globalThis.PerchEngine = (() => {
           'Input containing ; or $( ) can run other commands.', 'Use execFile or spawn with an argument array.')
       if (py && /\byaml\.load\(/.test(l) && !/Loader\s*=\s*yaml\.(?:Safe|CSafe)Loader/.test(l))
         add(i, 'Security', 'high', 'likely', 'Unsafe YAML loading', 'yaml.load can construct arbitrary Python objects from the document.',
-          'A crafted YAML file can run code when it is loaded.', 'Use yaml.safe_load.', l.replace('yaml.load(', 'yaml.safe_load('))
+          'A crafted YAML file can run code when it is loaded.', 'Use yaml.safe_load.', /\bLoader\s*=/.test(l) ? '' : fix(i, /\byaml\.load\(/, () => 'yaml.safe_load('))
       if (py && /\bpickle\.loads?\(|\bmarshal\.loads?\(/.test(l))
         add(i, 'Security', 'medium', 'possible', 'Untrusted data could be unpickled', 'Unpickling can run code embedded in the data.',
           'Only safe if the data was produced by you and never leaves your control.', 'For data from outside, use JSON or another format without code.')
@@ -584,7 +688,54 @@ globalThis.PerchEngine = (() => {
       for (const n of PerchStructure.analyze(lines, raw, py ? 'py' : java ? 'java' : 'js'))
         add(n.line, n.kind, n.severity, n.certainty, n.title, n.reason, n.why, n.action, n.suggestion, n.rule)
     }
+    // Semantics on a real syntax tree (docs/semantic.js): reachability, missing returns, constant
+    // values, async and void results, values overwritten unread. Facts about exported functions go
+    // to the project summary for checks across files.
+    if (globalThis.PerchSemantic && syntaxOk) {
+      if (js && globalThis.babelParser && text.length <= 400000) {
+        try { notes.facts = PerchSemantic.analyzeJs(text, ext, add) } catch { notes.facts = null }
+      } else if (py) PerchSemantic.analyzePython(lines, add)
+    }
+    // Rules about a JavaScript built-in: drop the finding where the name is a local binding on that
+    // line (function f(parseInt) {...}), using scope resolution on the syntax tree. Without a tree,
+    // fall back to any declaration of the name in the file.
+    const scoped = notes.facts && notes.facts.builtins
+    // No syntax tree ran: the line-based fallbacks stand in for the tree checks.
+    if (!scoped) for (const n of fallbacks) {
+      if (notes.length >= 40) break
+      const per = (counts.get(n.rule) || 0) + 1
+      counts.set(n.rule, per)
+      if (per <= 5) notes.push(n)
+    }
+    for (let k = notes.length - 1; k >= 0; k--) {
+      const n = notes[k]
+      if (!n.builtin) continue
+      const b = scoped && scoped[n.builtin], at = n.line - 1
+      if (scoped ? b && b.local.includes(at) && !b.global.includes(at) : own(n.builtin)) notes.splice(k, 1)
+      else delete n.builtin
+    }
+    checkFixes(notes, raw, ext, py, js, syntaxOk)
     return notes
+  }
+
+  // Whole-line suggestions ({line}) are only shown when they change the line and, where a parser is
+  // available, the file still parses with the line replaced. Anything else is dropped rather than
+  // shown as a correction. At most 12 per file are checked (each check parses the file once).
+  function checkFixes(notes, raw, ext, py, js, syntaxOk) {
+    let budget = 12
+    for (const n of notes) {
+      const s = n.suggestion
+      if (!s || typeof s !== 'object') continue
+      n.suggestion = ''
+      const k = n.line - 1, line = typeof s.line === 'string' ? s.line : null
+      if (line === null || raw[k] === undefined || line === raw[k] || /[\r\n]/.test(line) || !line.trim()) continue
+      if (syntaxOk && (py || js)) {
+        if (budget-- <= 0) continue
+        const next = raw.slice(); next[k] = line
+        if (py ? pythonSyntax(next).errors.length : (js && globalThis.babelParser && (jsSyntax(next.join('\n'), ext) || tsSyntax(next.join('\n'), ext)))) continue
+      }
+      n.suggestion = line
+    }
   }
 
   function splitArgs(text) {
@@ -611,9 +762,49 @@ globalThis.PerchEngine = (() => {
     return (h >>> 0).toString(36) + ':' + text.length
   }
 
+  // Two identities per finding. `id` is unique in one review and is used to
+  // select and navigate. `fingerprint` is used to remember a dismissal: file,
+  // rule, enclosing function, the code on the line and which occurrence of that
+  // code it is, without the line number, so edits elsewhere keep it.
+  const SCOPE_HEAD = /^(\s*)(?:(?:export|default|async|public|private|protected|static|final|abstract|override)\s+)*(?:def|class|function\*?|interface|enum)\s+([A-Za-z_$][\w$]*)|^(\s*)(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*(?::[^=]*)?=>|[A-Za-z_$][\w$]*\s*=>)|^(\s*)(?:(?:public|private|protected|static|final|abstract|synchronized|async|override|get|set)\s+)*(?:[\w<>\[\],.?]+\s+)?([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*(?::[^{;]*)?\{?\s*$/
+  const NOT_SCOPE = /^(?:if|for|while|switch|catch|return|else|do|try|with|new|typeof|await|elif|except)$/
+  function scopeOf(rawLines, line) {
+    const names = []
+    let limit = Infinity
+    const own = rawLines[line] || ''
+    if (own.trim()) limit = own.match(/^\s*/)[0].length
+    for (let i = line - 1; i >= 0 && limit > 0; i--) {
+      const l = rawLines[i]
+      if (!l.trim()) continue
+      const ind = l.match(/^\s*/)[0].length
+      if (ind >= limit) continue
+      const m = SCOPE_HEAD.exec(l)
+      const name = m && (m[2] || m[4] || m[6])
+      if (name && !NOT_SCOPE.test(name)) names.unshift(name)
+      limit = ind
+    }
+    return names.join('.')
+  }
+  function identify(notes, linesOf) {
+    const occurrences = new Map(), ids = new Map()
+    const ordered = notes.map((n, k) => [n, k]).sort((a, b) => a[0].path < b[0].path ? -1 : a[0].path > b[0].path ? 1 : a[0].line - b[0].line || a[1] - b[1])
+    for (const [n] of ordered) {
+      const rawLines = linesOf(n.path)
+      const code = (rawLines[n.line - 1] || '').trim().replace(/\s+/g, ' ')
+      const base = [n.path, n.rule || n.title, scopeOf(rawLines, n.line - 1), code].join('\u0000')
+      const k = occurrences.get(base) || 0
+      occurrences.set(base, k + 1)
+      n.fingerprint = hash(base + '\u0000' + k)
+      const idBase = [n.path, n.line, n.rule || n.title, n.title].join('\u0000'), j = ids.get(idBase) || 0
+      ids.set(idBase, j + 1)
+      n.id = hash(idBase + '\u0000' + j)
+    }
+    return notes
+  }
+
   // A session keeps per-file results, so unchanged files are not analysed again.
   function session() {
-    const cache = new Map()
+    const cache = new Map(), split = new Map()
     function review(sources) {
       const notes = [], seen = new Map()
       let limited = false, analyzed = 0, reused = 0, order = 0
@@ -622,6 +813,11 @@ globalThis.PerchEngine = (() => {
         live.add(path)
         const h = hash(text)
         let entry = cache.get(path)
+        if (CONFIG.test(path)) {
+          // tsconfig.json / jsconfig.json: read for module paths, never reviewed as code.
+          if (!entry || entry.h !== h) { entry = {h, notes: [], blocks: [], summary: null, config: readConfig(path, text)}; cache.set(path, entry) }
+          continue
+        }
         if (!entry || entry.h !== h) {
           const ext = path.split('.').pop().toLowerCase()
           const raw = text.split(/\r\n?|\n/)
@@ -635,6 +831,7 @@ globalThis.PerchEngine = (() => {
           const fileNotes = analyzeFile(path, text)
           const broken = fileNotes.some(n => n.rule === 'python-syntax' || n.rule === 'js-syntax')
           const summary = globalThis.PerchProject && !broken ? PerchProject.summarize(path, lines, raw) : null
+          if (summary && fileNotes.facts) summary.facts = fileNotes.facts
           entry = {h, notes: fileNotes, blocks, summary}
           cache.set(path, entry)
           analyzed++
@@ -659,7 +856,8 @@ globalThis.PerchEngine = (() => {
       // Cross-file pass over the cached summaries of every live file.
       let project = null
       if (globalThis.PerchProject) {
-        const result = PerchProject.link([...live].map(p => cache.get(p) && cache.get(p).summary).filter(Boolean))
+        const configs = [...live].map(p => cache.get(p) && cache.get(p).config).filter(Boolean)
+        const result = PerchProject.link([...live].map(p => cache.get(p) && cache.get(p).summary).filter(Boolean), {configs})
         const perFile = new Map()
         for (const n of result.notes) {
           const key = n.path + '\n' + n.rule, count = (perFile.get(key) || 0) + 1
@@ -672,13 +870,43 @@ globalThis.PerchEngine = (() => {
       // Every file is read (cross-file checks need them all); the list keeps the 300 most important.
       if (notes.length > 300) { notes.length = 300; limited = true }
       for (const n of notes) delete n.order
+      // Split lines are kept per file version, so unchanged files are not split again.
+      const textOf = new Map(sources.map(x => [x.path, x.text]))
+      for (const p of split.keys()) if (!live.has(p)) split.delete(p)
+      identify(notes, p => {
+        const text = textOf.get(p) || '', entry = cache.get(p), h = entry ? entry.h : hash(text)
+        let got = split.get(p)
+        if (!got || got.h !== h) { got = {h, lines: text.split(/\r\n?|\n/)}; split.set(p, got) }
+        return got.lines
+      })
       return {notes, limited, analyzed, reused, project}
     }
-    return {review, clear: () => cache.clear()}
+    return {review, clear: () => { cache.clear(); split.clear() }, sizes: () => ({cache: cache.size, split: split.size})}
   }
 
   const shared = session()
   function review(sources) { return session().review(sources) }
+  // TypeScript and jsconfig project files. Only compilerOptions.baseUrl and paths are used, from the
+  // file itself (an "extends" chain is not followed). The text is JSON with comments and trailing commas.
+  const CONFIG = /(?:^|\/)[tj]sconfig(?:\.[\w.-]+)?\.json$/i
+  function readConfig(path, text) {
+    let out = '', i = 0, inString = false
+    while (i < text.length) {
+      const c = text[i]
+      if (inString) { out += c; if (c === '\\') { out += text[i + 1] || ''; i += 2; continue } if (c === '"') inString = false; i++; continue }
+      if (c === '"') { inString = true; out += c; i++; continue }
+      if (c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; continue }
+      if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); i = e < 0 ? text.length : e + 2; continue }
+      out += c; i++
+    }
+    try {
+      const o = (JSON.parse(out.replace(/,(\s*[}\]])/g, '$1')) || {}).compilerOptions || {}
+      const paths = {}
+      if (o.paths && typeof o.paths === 'object') for (const [k, v] of Object.entries(o.paths)) if (Array.isArray(v)) paths[k] = v.filter(x => typeof x === 'string')
+      if (typeof o.baseUrl !== 'string' && !Object.keys(paths).length) return null
+      return {dir: path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '', baseUrl: typeof o.baseUrl === 'string' ? o.baseUrl : null, paths}
+    } catch { return null }
+  }
   function machine(lines, ext) {
     const py = ext === 'py'
     if (!py && !jsTypes.test(ext) && ext !== 'java') return []
@@ -686,5 +914,12 @@ globalThis.PerchEngine = (() => {
   }
   // For JavaScriptCore: analyse one file, reusing cached results by content.
   function file(path, text) { return shared.review([{path, text}]).notes.filter(n => n.rule !== 'duplicate-across-files') }
-  return {clean, pythonSyntax, analyzeFile, session, review, machine, file, rank}
+  // checkFix: for tests, the check applied to every whole-line suggestion before it is shown.
+  const checkFix = (path, text, line, suggestion) => {
+    const ext = (path.match(/\.([^.]+)$/) || [])[1] || '', raw = text.split(/\r\n?|\n/), py = ext === 'py', js = /^(?:[mc]?js|jsx|tsx?)$/.test(ext)
+    const n = {line, suggestion: {line: suggestion}}
+    checkFixes([n], raw, ext, py, js, true)
+    return n.suggestion
+  }
+  return {clean, pythonSyntax, analyzeFile, session, review, machine, file, rank, checkFix}
 })()

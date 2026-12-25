@@ -8,9 +8,12 @@ import '../docs/pairs.js'
 import '../docs/model.js'
 import '../docs/structure.js'
 import '../docs/project.js'
+import '../docs/vendor/babel-parser.js'
+import '../docs/semantic.js'
 import '../docs/engine.js'
 import '../docs/scope.js'
 import '../docs/demo.js'
+import '../docs/feedback.js'
 const {review} = PerchEngine
 const findings = (path, text) => review([{path, text}]).notes
 const titles = (path, text) => findings(path, text).map(n => n.title)
@@ -96,7 +99,8 @@ check('rules', () => {
   has('a.js', 'if (a = b) {}', 'Assignment inside a condition')
   not('a.js', 'if (a === b) {}\nif (a <= b) {}', 'Assignment inside a condition')
   has('a.js', 'const n = xs.map(parseInt)', 'parseInt receives the index as radix')
-  has('a.js', 'for (let i = 0; i <= arr.length; i++) {}', 'Loop runs one step too far')
+  has('a.js', 'for (let i = 0; i <= arr.length; i++) { total += arr[i] }', 'Loop runs one step too far')
+  not('a.js', 'for (let i = 0; i <= arr.length; i++) { marks.push(i) }', 'Loop runs one step too far')  // never reads arr[i]
   has('a.js', 'function f() {\n  return\n    a + b\n}', 'Return value lost to a line break')
   has('a.js', 'el.innerHTML = `<b>${name}</b>`', 'HTML built from a variable')
   not('a.js', 'el.innerHTML = ""', 'HTML built from a variable')
@@ -199,6 +203,190 @@ check('complexity', () => {
   not('a.py', 'def f(n):\n    for x in range(3):\n        for y in range(3):\n            for z in range(3):\n                go(x, y, z)', 'Three nested loops')
 })
 
+// ---- 3.5.1 regressions: Python scopes, argument binding, finding identity
+check('python calls (scopes and binding)', () => {
+  const {cases} = JSON.parse(readFileSync(new URL('./py-calls.json', import.meta.url), 'utf8'))
+  const failed = []
+  for (const c of cases) {
+    const got = findings('case.py', c.code).filter(n => n.rule === 'py-arg-count')
+    const ok = c.error ? got.length === 1 && got[0].title === c.error && got[0].line === c.line && got[0].certainty === (c.certainty || 'confirmed') : got.length === 0
+    if (!ok) failed.push(c.name + ': ' + JSON.stringify(got.map(n => [n.line, n.certainty, n.title])))
+  }
+  assert.deepEqual(failed, [])
+  // The message names what is wrong.
+  assert.match(findings('a.py', 'def send(a, b):\n    return a + b\n\nsend(a=3)\n')[0].reason, /\bb\b/)
+  assert.match(findings('a.py', 'def send(a, b):\n    return a\n\nsend(1, 2, a=3)\n')[0].reason, /multiple values|twice/)
+})
+
+check('finding identity', () => {
+  const twice = 'def first(values):\n    return sorted(values)[0]\n\ndef second(values):\n    return sorted(values)[0]\n'
+  const notes = findings('a.py', twice).filter(n => n.rule === 'Full sort for one item')
+  assert.equal(notes.length, 2)
+  // Navigation identity is unique per occurrence; dismissal identity too.
+  assert.notEqual(notes[0].id, notes[1].id)
+  assert.notEqual(notes[0].fingerprint, notes[1].fingerprint)
+  // Unrelated lines above keep the dismissal fingerprint; the navigation id may change.
+  const shifted = findings('a.py', 'import os\n\n\n' + twice).filter(n => n.rule === 'Full sort for one item')
+  assert.deepEqual(shifted.map(n => n.fingerprint), notes.map(n => n.fingerprint))
+  // Same code in two files, and the same occurrence twice in one function, stay distinct.
+  assert.notEqual(findings('b.py', twice)[0].fingerprint, notes[0].fingerprint)
+  const same = findings('c.py', 'def f(xs, ys):\n    a = sorted(xs)[0]\n    b = sorted(xs)[0]\n').filter(n => n.rule === 'Full sort for one item')
+  assert.equal(new Set(same.map(n => n.fingerprint)).size, 2)
+  // Every note in a project review gets both, uniquely.
+  const all = review(sample).notes
+  assert.equal(new Set(all.map(n => n.id)).size, all.length)
+  assert.equal(new Set(all.map(n => n.fingerprint)).size, all.length)
+})
+
+// ---- 3.5.1: names shadowed inside a scope are not the imported function (cross-file)
+check('cross-file scopes', () => {
+  const helper = ['helper.py', 'def send(a, b):\n    return a + b\n\ndef area(width, height):\n    return width * height\n']
+  const at = (main, path = 'main.py') => review([helper, [path, main]].map(([p, text]) => ({path: p, text}))).notes
+    .filter(n => n.path === path && (n.rule === 'cross-file-arg-count' || n.rule === 'ml-argument-order')).map(n => n.line + ' ' + n.title)
+  // The reported case and its variants: valid, nothing reported.
+  assert.deepEqual(at('from helper import send\n\ndef invoke(send):\n    return send(2)\n\nprint(invoke(abs))\n'), [])
+  assert.deepEqual(at('from helper import send as deliver\n\ndef invoke(deliver):\n    return deliver(2)\n'), [])
+  assert.deepEqual(at('import helper as h\n\ndef invoke(h):\n    return h.send(2)\n'), [])
+  assert.deepEqual(at('import helper\n\ndef invoke(helper):\n    return helper.send(2)\n'), [])
+  assert.deepEqual(at('from helper import send\n\ndef invoke():\n    send = abs\n    return send(-2)\n'), [])
+  assert.deepEqual(at('from helper import send\n\nresult = [send(1) for send in [abs]]\nf = lambda send: send(1)\n'), [])
+  assert.deepEqual(at('from helper import area\n\ndef invoke(area, width, height):\n    return area(height, width)\n'), [])
+  // Positive controls: the real call outside the shadowing scope is still found.
+  assert.deepEqual(at('from helper import send\n\ndef invoke(send):\n    return send(2)\n\nsend(1)\n'), ['6 Missing argument'])
+  assert.deepEqual(at('from helper import send as deliver\n\ndef invoke(deliver):\n    return deliver(2)\n\ndeliver(1, 2, 3)\n'), ['6 Too many arguments'])
+  assert.deepEqual(at('import helper as h\n\ndef invoke(h):\n    return h.send(2)\n\nh.send(1)\n'), ['6 Missing argument'])
+  assert.deepEqual(at('from helper import area\n\ndef invoke(area, width, height):\n    return area(height, width)\n\ndef other(width, height):\n    return area(height, width)\n'), ['7 Arguments may be reversed'])
+  assert.deepEqual(at('def run():\n    from helper import send\n    return send(1)\n'), ['3 Missing argument'])
+  // global rebinding makes the module-level name uncertain
+  assert.deepEqual(at('from helper import send\n\ndef swap():\n    global send\n    send = abs\n\nsend(1)\n'), [])
+  // JavaScript and TypeScript: parameters, arrows, methods, catch and block declarations shadow imports.
+  const math = ['src/math.ts', 'export function area(width: number, height: number) { return width * height }\n']
+  const js = main => review([math, ['src/main.ts', main]].map(([p, text]) => ({path: p, text}))).notes.filter(n => n.path === 'src/main.ts' && n.ml).map(n => n.line)
+  assert.deepEqual(js("import {area} from './math'\nfunction invoke(area, width, height) {\n  return area(height, width)\n}\n"), [])
+  assert.deepEqual(js("import {area} from './math'\nfunction invoke(area: (a: number, b: number) => number, width: number, height: number): number {\n  return area(height, width)\n}\n"), [])
+  assert.deepEqual(js("import {area} from './math'\nconst invoke = (area, width, height) => area(height, width)\nconst f = area => area(height, width)\n"), [])
+  assert.deepEqual(js("import {area} from './math'\nclass A {\n  run(area, width, height) {\n    return area(height, width)\n  }\n}\n"), [])
+  assert.deepEqual(js("import {area} from './math'\nfunction f(o, width, height) {\n  const {area} = o\n  return area(height, width)\n}\n"), [])
+  assert.deepEqual(js("import {area} from './math'\nfunction invoke(width, height) {\n  return area(height, width)\n}\nconst g = (x) => area(height, width)\n"), [3, 5])
+})
+
+check('session cache clearing', () => {
+  const s = PerchEngine.session(), files = [{path: 'a.py', text: 'def f(xs):\n    return sorted(xs)[0]\n'}, {path: 'b.py', text: 'x = 1\n'}]
+  s.review(files)
+  assert.deepEqual(s.sizes(), {cache: 2, split: 1})
+  s.clear()
+  assert.deepEqual(s.sizes(), {cache: 0, split: 0})
+  assert.equal(s.review(files).analyzed, 2)
+})
+
+// ---- 3.6: local feedback learning
+check('feedback learning', () => {
+  const F = PerchFeedback, t0 = Date.UTC(2027, 0, 1), day = 864e5
+  const a = {rule: 'Full sort for one item', kind: 'Performance', certainty: 'likely', severity: 'low', fingerprint: 'fa', path: 'src/secret/cart.py', line: 4, title: 'Full sort for one item', reason: 'sorted(prices)[0]'}
+  const b = {rule: 'Silent error handling', kind: 'Bug risk', certainty: 'likely', severity: 'medium', fingerprint: 'fb', path: 'x.py', line: 9}
+  const c = {rule: 'Unused import', kind: 'Cleanup', certainty: 'possible', severity: 'low', fingerprint: 'fc', path: 'x.py', line: 1}
+  const pinned = {rule: 'Missing argument', kind: 'Error', certainty: 'confirmed', severity: 'high', fingerprint: 'fp', path: 'x.py', line: 2}
+  const high = {rule: 'Code built from text is executed', kind: 'Security', certainty: 'likely', severity: 'high', fingerprint: 'fh', path: 'x.py', line: 3}
+  const list = [a, pinned, b, high, c]
+  const order = s => F.apply(s, list, 'p', t0 + day).notes.map(n => n.fingerprint)
+  // No feedback: the engine's order, untouched.
+  assert.deepEqual(order(F.empty()), ['fa', 'fp', 'fb', 'fh', 'fc'])
+  // "Not correct" on a moves it down; pinned findings keep their exact slots.
+  let s = F.record(F.empty(), a, 'incorrect', t0)
+  assert.deepEqual(order(s), ['fb', 'fp', 'fc', 'fh', 'fa'])
+  // Changing your mind replaces the vote; undoing it restores the order.
+  s = F.record(s, a, 'helpful', t0); assert.equal(F.verdictOf(s, a), 'helpful')
+  assert.ok(F.score(s, a, t0) > 0.5)
+  s = F.record(s, a, null, t0); assert.deepEqual(order(s), ['fa', 'fp', 'fb', 'fh', 'fc'])
+  // Pinned findings record the vote but never learn, move or hide.
+  s = F.record(F.empty(), pinned, 'incorrect', t0); s = F.record(s, high, 'incorrect', t0)
+  for (const n of list) assert.equal(F.score(s, n, t0), 0.5)
+  assert.deepEqual(order(s), ['fa', 'fp', 'fb', 'fh', 'fc'])
+  s = F.hideRule(F.empty(), 'p', pinned.rule); s = F.hideRule(s, 'p', high.rule); s = F.hideRule(s, 'p', c.rule)
+  const shown = F.apply(s, list, 'p', t0)
+  assert.deepEqual(shown.notes.map(n => n.fingerprint), ['fa', 'fp', 'fb', 'fh']); assert.deepEqual(shown.hidden.map(n => n.fingerprint), ['fc'])
+  // Hiding is per project.
+  assert.equal(F.apply(s, list, 'other', t0).notes.length, 5)
+  // Kind sharing: feedback on one cleanup rule nudges another cleanup rule.
+  s = F.record(F.empty(), c, 'incorrect', t0)
+  assert.ok(F.score(s, {...c, rule: 'Other cleanup'}, t0) < 0.5)
+  // Feedback fades: after two half-lives a single vote counts a quarter (rule 0.25, kind 0.5 x 0.25).
+  s = F.record(F.empty(), a, 'incorrect', t0)
+  assert.ok(Math.abs((0.5 - F.score(s, a, t0 + 2 * F.HALF_LIFE_DAYS * day)) - (0.5 - 2 / 4.375)) < 1e-9)
+  // The stored state holds no code, paths or messages.
+  s = F.record(F.empty(), a, 'helpful', t0)
+  const saved = F.save(s)
+  for (const leak of ['secret', 'cart', 'sorted', 'prices', 'src/']) assert.ok(!saved.includes(leak), leak)
+  // Round trip, and a broken or old store starts fresh.
+  assert.deepEqual(F.load(saved), s); assert.deepEqual(F.load('{bad'), F.empty()); assert.deepEqual(F.load({version: 0}), F.empty())
+  // Every move comes with a reason.
+  const st = F.record(F.empty(), a, 'incorrect', t0), ranked = F.apply(st, list, 'p', t0).notes
+  const moved = F.explain(st, list, ranked, t0)[ranked.indexOf(a)]
+  assert.equal(moved.moved, 'down'); assert.match(moved.reason, /your feedback/)
+})
+
+// ---- 3.6 review fixes: exact undo under decay, movement by position, session-scoped projects
+check('feedback undo, explanations and project scope', () => {
+  const F = PerchFeedback, day = 864e5, t0 = Date.UTC(2027, 0, 1), H = F.HALF_LIFE_DAYS * day
+  const mk = (fp, rule = 'Full sort for one item', kind = 'Performance', extra = {}) => ({rule, kind, certainty: 'likely', severity: 'low', fingerprint: fp, line: 1, ...extra})
+  const A = mk('A'), B = mk('B'), C = mk('C'), other = mk('O', 'Unused import', 'Cleanup')
+  const probes = [A, B, C, other, mk('P', 'Other perf rule'), mk('Q', 'x', 'Logic')]
+  const same = (s1, s2, when) => { for (const n of probes) assert.ok(Math.abs(F.score(s1, n, when) - F.score(s2, n, when)) < 1e-12, n.fingerprint) }
+  // The reported case: A helpful, 120 days, B helpful, undo A == only B.
+  for (const v of ['helpful', 'incorrect', 'intentional']) {
+    let s = F.record(F.empty(), A, v, t0)
+    s = F.record(s, B, v, t0 + H)
+    s = F.record(s, A, null, t0 + H + 3 * day)
+    const control = F.record(F.empty(), B, v, t0 + H)
+    for (const when of [t0 + H + 3 * day, t0 + 5 * H]) same(s, control, when)
+    // repeated undo is a no-op
+    same(F.record(s, A, null, t0 + 2 * H), control, t0 + 2 * H)
+  }
+  // Replacement votes: helpful then (later) incorrect == only incorrect at the later time.
+  let s = F.record(F.empty(), A, 'helpful', t0)
+  s = F.record(s, A, 'incorrect', t0 + 2 * H)
+  same(s, F.record(F.empty(), A, 'incorrect', t0 + 2 * H), t0 + 3 * H)
+  // Long-term decay: a vote fades toward the neutral prior, never flips.
+  s = F.record(F.empty(), A, 'incorrect', t0)
+  const at = k => F.score(s, A, t0 + k * H)
+  assert.ok(at(0) < at(1) && at(1) < at(4) && at(4) < 0.5 && at(40) > 0.4999)
+  // Undo everything returns exactly the empty state's scores, and nothing is left behind.
+  s = F.record(F.record(F.record(F.empty(), A, 'helpful', t0), other, 'incorrect', t0 + day), A, null, t0 + 9 * day)
+  s = F.record(s, other, null, t0 + 10 * day)
+  same(s, F.empty(), t0 + 11 * day)
+
+  // Explanations follow position. One finding helped up, one pushed down: never both "higher".
+  const list = [mk('a', 'r1', 'Cleanup'), mk('b', 'r2', 'Logic'), mk('c', 'r3', 'Bug risk'), {...mk('p', 'pin', 'Error'), certainty: 'confirmed'}]
+  s = F.record(F.empty(), list[2], 'helpful', t0)
+  let ranked = F.apply(s, list, 'x', t0).notes
+  assert.deepEqual(ranked.map(n => n.fingerprint), ['c', 'a', 'b', 'p'])
+  let why = F.explain(s, list, ranked, t0)
+  assert.equal(why[0].moved, 'up'); assert.match(why[0].reason, /higher.*this rule/)
+  assert.equal(why[1].moved, 'down'); assert.match(why[1].reason, /^Moved down because findings you rated higher/); assert.doesNotMatch(why[1].reason, /your feedback on findings from this rule/)
+  assert.equal(why[2].moved, 'down'); assert.equal(why[3].moved, null); assert.equal(why[3].reason, null)
+  // A finding marked down that stays put (already last among the movable ones) claims no movement.
+  s = F.record(F.empty(), list[2], 'incorrect', t0)
+  ranked = F.apply(s, list, 'x', t0).notes
+  assert.deepEqual(ranked.map(n => n.fingerprint), ['a', 'b', 'c', 'p'])
+  assert.ok(F.explain(s, list, ranked, t0).every(e => e.moved === null && e.reason === null))
+  // Filtered views: positions are compared inside the list that is shown.
+  const shown = [list[0], list[2]]
+  s = F.record(F.empty(), list[1], 'helpful', t0)
+  const rankedShown = F.apply(s, shown, 'x', t0).notes
+  assert.ok(F.explain(s, shown, rankedShown, t0).every(e => e.moved === null))
+  // Hidden rules: the remaining findings are compared without the hidden one.
+  s = F.hideRule(F.empty(), 'x', 'r1')
+  const left = F.apply(s, list, 'x', t0).notes
+  assert.ok(F.explain(s, list.filter(n => n.rule !== 'r1'), left, t0).every(e => e.moved === null))
+
+  // Session-scoped projects never reach storage; durable ones do.
+  s = F.hideRule(F.hideRule(F.empty(), 'session:1f0c', 'r1'), 'p-7a1e', 'r2')
+  const saved = F.load(F.save(s))
+  assert.deepEqual(Object.keys(saved.hiddenRules), ['p-7a1e'])
+  assert.deepEqual(F.apply(s, list, 'session:1f0c', t0).hidden.map(n => n.rule), ['r1'])
+  assert.equal(F.apply(s, list, 'session:other', t0).hidden.length, 0)
+})
+
 // ---- across files: imports, calls into other files, cycles (docs/project.js)
 check('cross-file', () => {
   const run = files => review(files.map(([path, text]) => ({path, text}))).notes
@@ -281,6 +469,329 @@ check('incremental', () => {
   r = s.review([a, b]); assert.equal(r.analyzed, 0); assert.equal(r.reused, 2)
   r = s.review([a, {path: 'b.py', text: 'x = 2'}]); assert.equal(r.analyzed, 1)
   assert.equal(r.notes.length, 1)
+})
+check('semantics on the syntax tree (3.7)', () => {
+  const rules = (path, text) => findings(path, text).map(n => n.rule + ':' + n.line)
+  // TypeScript, TSX and JSX syntax goes through the real parser.
+  assert.ok(rules('a.ts', 'function f(x: number {\n  return x\n}\n').some(r => r.startsWith('js-syntax:')))
+  assert.ok(!rules('a.tsx', 'export const A = (p: {n: number}) => <div>{p.n}</div>\n').some(r => r.startsWith('js-syntax')))
+  assert.ok(rules('a.tsx', 'export const A = () => <div><span></div>\n').some(r => r.startsWith('js-syntax:')))
+  // JSX inside a .js file is common in React projects and is not an error.
+  assert.ok(!rules('App.js', 'export default function App() {\n  return <main className="x">hi</main>\n}\n').some(r => r.startsWith('js-syntax')))
+  assert.ok(rules('bad.js', 'function f( {\n}\n').some(r => r.startsWith('js-syntax')))
+  // Control flow.
+  assert.ok(rules('a.js', 'function f(x) {\n  return x\n  console.log(x)\n}\n').includes('unreachable-code:3'))
+  assert.ok(rules('a.ts', 'export function sign(x: number): number {\n  if (x > 0) return 1\n  if (x < 0) return -1\n}\n').includes('missing-return:4'))
+  // Intended shapes stay quiet: a search loop, assertNever, an exhaustive switch over a union.
+  assert.deepEqual(rules('a.ts', 'export function find(xs: number[]): number {\n  for (const x of xs) if (x > 1) return x\n}\n').filter(r => r.startsWith('missing')), [])
+  assert.deepEqual(rules('a.ts', "type K = 'a' | 'b'\nexport function g(k: K): number {\n  switch (k) {\n    case 'a': return 1\n    case 'b': return 2\n  }\n}\n").filter(r => r.startsWith('missing')), [])
+  assert.deepEqual(rules('a.js', 'function f(x) {\n  if (x) return 1\n}\n').filter(r => r.startsWith('missing')), [], 'plain JavaScript returns undefined on purpose')
+  // Try with finally and no catch completes only if its block does.
+  assert.ok(rules('a.js', 'function f(g) {\n  try { return g() } finally { g() }\n  g()\n}\n').includes('unreachable-code:3'))
+  // Values: a constant compared with a different literal, a value overwritten unread.
+  assert.ok(rules('a.js', "export function f() {\n  const mode = 'dark'\n  if (mode === 'light') return 1\n  return 2\n}\n").includes('constant-comparison:3'))
+  assert.ok(rules('a.js', 'export function f(a) {\n  let n = a.length\n  n = a.size\n  return n\n}\n').includes('dead-store:2'))
+  assert.deepEqual(rules('a.js', 'export function f(a) {\n  let n = void 0\n  n = a.size\n  return n\n}\n').filter(r => r.startsWith('dead')), [], 'void 0 is a placeholder')
+  // Return types: an async result used as a condition, a function that returns nothing used as a value.
+  assert.ok(rules('a.js', 'async function ok() { return true }\nexport async function f() {\n  if (ok()) return 1\n  return 2\n}\n').includes('promise-misuse:3'))
+  assert.ok(rules('a.js', 'function log(x) { console.log(x) }\nexport function f() {\n  const y = log(1)\n  return y\n}\n').includes('void-result:3'))
+  assert.deepEqual(rules('a.js', 'function* gen() { yield 1 }\nexport function f() {\n  const it = gen()\n  return it\n}\n').filter(r => r.startsWith('void')), [], 'a generator returns an iterator')
+  assert.ok(rules('a.ts', 'class A {\n  async ready() { return true }\n  run() {\n    if (this.ready()) return 1\n    return 0\n  }\n}\n').includes('promise-misuse:4'))
+  // Python: code after return, checked by indentation inside the same block.
+  assert.ok(rules('a.py', 'def f(x):\n    return x\n    print(x)\n').includes('unreachable-code:3'))
+  assert.deepEqual(rules('a.py', 'def f(x):\n    if x:\n        return 1\n    return 2\n').filter(r => r.startsWith('unreach')), [])
+  assert.deepEqual(rules('a.py', 'def old():\n    raise DeprecationWarning("gone")\n    pass\n').filter(r => r.startsWith('unreach')), [], 'a lone pass is filler')
+})
+check('semantics across files (3.7)', () => {
+  const files = [
+    {path: 'src/auth.ts', text: 'export async function isAdmin(id: string) {\n  return id === "root"\n}\nexport function audit(id: string) {\n  console.log(id)\n}\n'},
+    {path: 'src/page.ts', text: "import {isAdmin, audit} from './auth'\nexport function show(id: string) {\n  if (isAdmin(id)) return 'admin'\n  const entry = audit(id)\n  return entry\n}\n"},
+  ]
+  const notes = review(files).notes.filter(n => n.path === 'src/page.ts').map(n => n.rule + ':' + n.line)
+  assert.ok(notes.includes('promise-misuse:3'), notes.join(' '))
+  assert.ok(notes.includes('void-result:4'), notes.join(' '))
+  // Awaited, nothing to report.
+  files[1].text = "import {isAdmin} from './auth'\nexport async function show(id: string) {\n  if (await isAdmin(id)) return 'admin'\n  return 'user'\n}\n"
+  assert.deepEqual(review(files).notes.filter(n => n.path === 'src/page.ts' && n.rule === 'promise-misuse'), [])
+})
+check('exports, data flow and values (3.7 review)', () => {
+  const at = (files, path) => review(files).notes.filter(n => n.path === path).map(n => n.rule + ':' + n.line)
+  // One function under several export names: named and default (the reported reproduction).
+  const helper = {path: 'helper.ts', text: 'export async function ready() { return true }\nexport default ready\n'}
+  assert.ok(at([helper, {path: 'main.ts', text: "import { ready } from './helper'\nif (ready()) console.log('Ready')\n"}], 'main.ts').includes('promise-misuse:2'))
+  assert.ok(at([helper, {path: 'main.ts', text: "import go from './helper'\nif (go()) console.log('Ready')\n"}], 'main.ts').includes('promise-misuse:2'))
+  // Aliases and re-exports: export {a as b} from, export * from, a re-exported import.
+  const chain = [{path: 'a.ts', text: 'export async function ready() { return true }\n'},
+    {path: 'index.ts', text: "export { ready as isReady } from './a'\nexport * from './a'\nimport { ready as r } from './a'\nexport { r as viaImport }\n"},
+    {path: 'main.ts', text: "import { isReady, ready, viaImport } from './index'\nif (isReady()) console.log(1)\nif (ready()) console.log(2)\nif (viaImport()) console.log(3)\n"}]
+  assert.deepEqual(at(chain, 'main.ts').filter(r => r.startsWith('promise')), ['promise-misuse:2', 'promise-misuse:3', 'promise-misuse:4'])
+  // export * never carries default.
+  assert.deepEqual(at([{path: 'a.ts', text: 'export default async function () { return 1 }\n'}, {path: 'i.ts', text: "export * from './a'\n"},
+    {path: 'm.ts', text: "import x from './i'\nif (x()) console.log(1)\n"}], 'm.ts').filter(r => r.startsWith('promise')), [])
+  // Promise values kept in variables (the reported reproduction), aliases, and imported functions.
+  assert.ok(at([{path: 'a.js', text: 'async function check() { return false }\nconst result = check()\nif (result) console.log("Success")\n'}], 'a.js').includes('promise-misuse:3'))
+  const flowFiles = [{path: 'h.ts', text: 'export async function load() { return {ok: 1} }\n'},
+    {path: 'm.ts', text: "import {load} from './h'\nasync function check() { return false }\nexport function f() {\n  const r = check()\n  const r2 = r\n  if (!r2) return 1\n  const data = load()\n  return data.ok\n}\n"}]
+  assert.deepEqual(at(flowFiles, 'm.ts').filter(r => r.startsWith('promise')), ['promise-misuse:6', 'promise-misuse:8'])
+  // Resolved, overwritten or ambiguous values are not reported.
+  assert.deepEqual(at([{path: 'a.ts', text: ['async function check() { return false }', 'export async function f(c: boolean, o: any) {',
+    '  const a = await check()', '  if (a) return 1', '  let b = check()', '  b = o', '  if (b) return 2', '  const x = c ? check() : null', '  if (x) return 3',
+    '  let y = check()', '  y = await y', '  if (y) return 4', '  const z = check()', '  z.then(v => v)', '  return Promise.all([z])', '}'].join('\n')}], 'a.ts').filter(r => r.startsWith('promise')), [])
+  // .catch() on something that isn't a Promise (a schema library's own method).
+  assert.deepEqual(at([{path: 'a.ts', text: 'export function f(z: any) {\n  const s = z.string().catch("x")\n  return s.parse(1)\n}\n'}], 'a.ts').filter(r => r.startsWith('promise')), [])
+  // Return types: a declared Promise<T> counts without async.
+  assert.ok(at([{path: 'a.ts', text: 'function load(): Promise<number> { return Promise.resolve(1) }\nexport function g() {\n  if (load()) return 1\n  return 0\n}\n'}], 'a.ts').includes('promise-misuse:3'))
+  // Uninitialized: no path assigns it; loop variables, closures, try and definite assignment are fine.
+  const one = text => at([{path: 'a.ts', text}], 'a.ts').filter(r => /uninit|null-deref|constant/.test(r))
+  assert.deepEqual(one('export function f(a: number[]) {\n  let total\n  for (const x of a) console.log(x)\n  return total.toFixed(2)\n}\n'), ['uninitialized:4'])
+  assert.deepEqual(one('export function f(a: boolean) {\n  let t\n  if (a) t = 1\n  else t = 2\n  return t.toFixed(2)\n}\n'), [])
+  assert.deepEqual(one('export function f(g: any) {\n  let r\n  try { r = g() } catch { return 0 }\n  return r.x\n}\n'), [])
+  assert.deepEqual(one('export function f(g: any) {\n  let done\n  g(() => { done = 1 })\n  return String(done)\n}\n'), [])
+  assert.deepEqual(one('export function f(o: any) {\n  for (let k in o) setTimeout(() => console.log(o[k]))\n  let t!: number\n  return t.toFixed()\n}\n'), [])
+  assert.deepEqual(one('export function f(o: any) {\n  let props\n  return {props, o}\n}\n'), [], 'an object field may pass "not set yet" on purpose')
+  // Null: definitely null on this path, including after a strict null check; reassigned or narrowed is fine.
+  assert.deepEqual(one('export function f() {\n  let node = null\n  return node.value\n}\n'), ['null-dereference:3'])
+  assert.deepEqual(one('export function f(n: any) {\n  if (n === null) {\n    return n.value\n  }\n  return 0\n}\n'), ['null-dereference:3'])
+  assert.deepEqual(one('export function f(xs: number[]) {\n  let best = null\n  for (const x of xs) if (!best || x > best.v) best = {v: x}\n  return best ? best.v : 0\n}\n'), [])
+  assert.deepEqual(one('export function f(n: any) {\n  let x = null\n  if (n) x = {a: 1}\n  if (!x) return 0\n  return x.a\n}\n'), [])
+  // Constant folding and branch-sensitive values.
+  assert.deepEqual(one('export function f() {\n  const secs = 60 * 60\n  if (secs === 3601) return 1\n  return 0\n}\n'), ['constant-comparison:3'])
+  assert.deepEqual(one("export function f(mode: string) {\n  if (mode === 'a') {\n    if (mode === 'b') return 1\n  }\n  return 0\n}\n"), ['constant-comparison:3'])
+  assert.deepEqual(one('export function f(b: number) {\n  if (b !== 37) return 1\n  else if (b === 37) return 2\n  return 0\n}\n'), [], 'restating an earlier check is not a bug')
+  assert.deepEqual(one('export function f() {\n  let i = 0\n  while (i < 10) i++\n  if (i === 10) return 1\n  return 0\n}\n'), [])
+  assert.deepEqual(one('export function f(a: number[]) {\n  let first = true\n  for (const x of a) if (first === true) first = false\n  return 0\n}\n'), [])
+  assert.deepEqual(one('const A = 30\nconst B = 60\nif (A > B) throw new Error("bad config")\n'), [], 'two named constants: a deliberate check')
+})
+check('one parser and path aliases (3.7.1)', () => {
+  // Plain JavaScript syntax comes from @babel/parser when it is loaded; module-only complaints fall back to script.
+  const syn = text => review([{path: 'a.js', text}]).notes.filter(n => n.rule === 'js-syntax').map(n => n.line)
+  assert.deepEqual(syn('function f() {\n  return 1\n'), [3], 'end of file, as acorn reports it too')
+  assert.deepEqual(syn('with (Math) { console.log(PI) }\n'), [])
+  assert.deepEqual(syn('const a = 1\nconst a = 2\n'), [2], 'a redeclared const is a syntax error in both parsers')
+  // tsconfig paths and baseUrl, with comments and trailing commas; nearest config wins.
+  const cfg = {path: 'tsconfig.json', text: '{\n  // aliases\n  "compilerOptions": {\n    "baseUrl": ".",\n    "paths": { "@/*": ["src/*"], "#lib": ["src/lib/index.ts"], },\n  },\n}\n'}
+  const lib = {path: 'src/lib/index.ts', text: 'export async function ready() { return true }\nexport function two(a: number, b: number) { return a + b }\n'}
+  const at = (files, path) => review(files).notes.filter(n => n.path === path).map(n => n.rule + ':' + n.line)
+  assert.ok(at([cfg, lib, {path: 'src/app/main.ts', text: "import { ready } from '@/lib'\nif (ready()) console.log(1)\n"}], 'src/app/main.ts').includes('promise-misuse:2'))
+  assert.ok(at([cfg, lib, {path: 'src/app/main.ts', text: "import { ready } from '#lib'\nif (ready()) console.log(1)\n"}], 'src/app/main.ts').includes('promise-misuse:2'))
+  assert.ok(at([cfg, lib, {path: 'src/app/main.ts', text: "import { ready } from 'src/lib'\nif (ready()) console.log(1)\n"}], 'src/app/main.ts').includes('promise-misuse:2'), 'baseUrl')
+  assert.ok(at([cfg, lib, {path: 'src/app/main.ts', text: "import { redy } from '@/lib'\nconsole.log(redy)\n"}], 'src/app/main.ts').includes('import-missing:1'), 'a missing export through an alias')
+  // Without the config, or for a package, nothing is resolved or reported.
+  assert.deepEqual(at([lib, {path: 'src/app/main.ts', text: "import { ready } from '@/lib'\nif (ready()) console.log(1)\n"}], 'src/app/main.ts').filter(r => /promise|cross-file|import-missing/.test(r)), [])
+  assert.deepEqual(at([cfg, lib, {path: 'src/app/main.ts', text: "import { readFile } from 'fs'\nimport x from 'react'\nreadFile('a', x)\n"}], 'src/app/main.ts').filter(r => /cross-file|import-missing/.test(r)), [])
+  assert.deepEqual(review([cfg]).notes, [], 'a config file is never reviewed as code')
+  assert.equal(review([{path: 'tsconfig.json', text: '{ not json'}, lib]).notes.filter(n => n.path === 'tsconfig.json').length, 0)
+  // Boundaries and arithmetic, each with its line, and the correct form left alone.
+  const rules = /index-past-end|math-single|clamp|operator-precedence|divide-by-zero/
+  const got = text => review([{path: 'm.ts', text}]).notes.filter(n => rules.test(n.rule)).map(n => n.rule + ':' + n.line)
+  assert.deepEqual(got('export function f(a: number[]) {\n  return a[a.length]\n}\n'), ['index-past-end:2'])
+  assert.deepEqual(got('export function f(a: number[], x: number) {\n  a[a.length] = x\n  return a[a.length - 1]\n}\n'), [])
+  assert.deepEqual(got('export function f(a: number[]) {\n  let s = 0\n  for (let i = a.length; i >= 0; i--) s += a[i]\n  return s\n}\n'), ['index-past-end:3'])
+  assert.deepEqual(got('export function f(a: number[]) {\n  let s = 0\n  for (let i = a.length; i > 0; i--) s += a[i - 1]\n  return s\n}\n'), [])
+  assert.deepEqual(got('export function f(x: number, a: number[]) {\n  return Math.max(x) + Math.max(...a) + Math.min(x, 0)\n}\n'), ['math-single-argument:2'])
+  assert.deepEqual(got('export function f(x: number) {\n  const a = Math.min(Math.max(x, 0), 100)\n  return a + Math.max(Math.min(x, 0), 100)\n}\n'), ['clamp-reversed:3'])
+  assert.deepEqual(got('export function f(lo: number, hi: number) {\n  const mid = lo + hi / 2\n  const m2 = lo + (hi - lo) / 2\n  return mid + m2 + (lo + hi) / 2\n}\n'), ['operator-precedence:2'])
+  assert.deepEqual(got('export function f(total: number) {\n  let count = 0\n  return total / count\n}\n'), ['divide-by-zero:3'])
+  assert.deepEqual(got('export function f(x: number, xs: number[]) {\n  if (x === 0) return 1 / x < 0\n  let n = 0\n  for (const v of xs) n += v\n  return 10 / n\n}\n'), [], 'x === 0 may be -0, and n changes in the loop')
+})
+check('loop boundaries, built-ins and loop headers (3.8.1)', () => {
+  const W = b => 'export function f(a: number[]) {\n  let sum = 0\n' + b + '\n  return sum\n}\n'
+  const past = text => review([{path: 'a.ts', text}]).notes.filter(n => n.rule === 'index-past-end').map(n => n.line)
+  // Reported (at the loop): the first pass reads a[a.length], whatever the form of the condition or update.
+  for (const body of ['  for (let i = a.length; i > 0; --i) {\n    sum += a[i];\n  }', '  for (let i = a.length; i >= 0; i--) sum += a[i]',
+    '  for (let i = a.length; 0 <= i; i -= 1) sum += a[i]', '  for (let i = a.length; i > -1; i = i - 1) sum += a[i]', '  for (let i = a.length; i >= 1; i--) sum += a[i]',
+    '  for (let i = a.length; i; i--) sum += a[i]', '  for (let i = a.length; i >= 0; i--) {\n    if (i === 3) continue\n    sum += a[i]\n  }'])
+    assert.deepEqual(past(W(body)), [3], body)
+  assert.deepEqual(past(W('  let i\n  for (i = a.length; i > 0; i--) sum += a[i]')), [4])
+  // Not reported: guards, exits, changes to the index before the read, other starts and forms.
+  for (const body of ['  for (let i = a.length; i >= 0; --i) {\n    if (i === a.length) continue;\n    sum += a[i];\n  }',
+    '  for (let i = a.length - 1; i >= 0; i--) sum += a[i]', '  for (let i = a.length; i > 0; i--) sum += a[i - 1]', '  for (let i = a.length; i--;) sum += a[i]',
+    '  for (let i = a.length; i >= 0; i--) {\n    if (i < a.length) sum += a[i]\n  }', '  for (let i = a.length; i >= 0; i--) {\n    if (i >= a.length) break\n    sum += a[i]\n  }',
+    '  for (let i = a.length; i >= 0; i--) {\n    if (i === a.length) { continue }\n    else sum += a[i]\n  }', '  for (let i = a.length; i >= 0; i--) {\n    i--\n    sum += a[i]\n  }',
+    '  for (let i = a.length; i >= 0; i--) {\n    sum += i < a.length ? a[i] : 0\n  }', '  for (let i = a.length; i >= 0; i--) {\n    sum += (i !== a.length && a[i]) || 0\n  }',
+    '  for (let i = a.length; i >= 0; i--) {\n    if (i == a.length) return sum\n    sum += a[i]\n  }', '  for (let i = a.length; i >= 0; i--) {\n    if (!(i < a.length)) continue\n    sum += a[i]\n  }',
+    '  for (let i = a.length; i < 10; i--) sum += a[i]', '  for (let i = a.length; i >= 0; i--) a[i] = 0'])
+    assert.deepEqual(past(W(body)), [], body)
+  // Built-ins only count when nothing in scope declares the name.
+  const math = text => review([{path: 'b.ts', text}]).notes.filter(n => /math-single|clamp/.test(n.rule)).length
+  assert.equal(math('const Math = {\n  max: (s: string) => s.length\n};\nexport const n = Math.max("hello");\n'), 0)
+  assert.equal(math('export function f(Math: any, x: number) { return Math.min(Math.max(x, 100), 0) }\n'), 0)
+  assert.equal(math('export const n = (x: number) => Math.max(x);\n'), 1)
+  assert.equal(math('export function f(x: number) { return Math.min(Math.max(x, 100), 0) }\n'), 1)
+  const titled = (path, text, title) => review([{path, text}]).notes.filter(n => n.title === title).length
+  assert.equal(titled('a.js', 'export const bad = x => x === NaN\n', 'Comparison with NaN'), 1)
+  assert.equal(titled('a.js', 'function f(x) { const NaN = 0; return x === NaN }\nexport { f }\n', 'Comparison with NaN'), 0)
+  assert.equal(titled('a.js', "export const n = ['1'].map(parseInt)\n", 'parseInt receives the index as radix'), 1)
+  assert.equal(titled('a.js', "import { parseInt } from './num'\nexport const n = ['1'].map(parseInt)\n", 'parseInt receives the index as radix'), 0)
+  assert.equal(titled('a.js', 'export const g = new Array(3).fill([])\n', 'Every slot shares one object'), 1)
+  assert.equal(titled('a.js', 'class Array { fill(x) { return x } }\nexport const g = new Array(3).fill([])\n', 'Every slot shares one object'), 0)
+  assert.equal(titled('a.py', 'def f(xs):\n    return sorted(xs)[0]\n', 'Full sort for one item'), 1)
+  assert.equal(titled('a.py', 'def sorted(xs):\n    return xs\n\ndef f(xs):\n    return sorted(xs)[0]\n', 'Full sort for one item'), 0)
+  // Loop header lines are checked like any other line.
+  assert.equal(titled('a.js', 'export function f(a) {\n  let s = 0\n  for (let i = 0; i <= a.length; i++) {\n    s += a[i]\n  }\n  return s\n}\n', 'Loop runs one step too far'), 1)
+  assert.equal(titled('a.js', 'export function f(p) {\n  let c = 0\n  for (let i = 0; i <= p.length; ++i) {\n    if (i < p.length) c = p.charCodeAt(i)\n    else break\n  }\n  return c\n}\n', 'Loop runs one step too far'), 0, 'i === length used as an end marker')
+  assert.equal(titled('a.py', 'def f(xs):\n    for i in range(len(xs) + 1):\n        print(xs[i])\n', 'Range may run past the end'), 1)
+  assert.equal(titled('a.py', 'from mylib import len\ndef f(xs):\n    for i in range(len(xs) + 1):\n        print(xs[i])\n', 'Range may run past the end'), 0)
+  assert.equal(titled('a.py', 'def f(d):\n    for k in d.keys():\n        print(k)\n', 'Unnecessary .keys()'), 1)
+  // Found in the 3.8.1 audit.
+  const rules = (files) => [...new Set(review(files).notes.map(n => n.rule))]
+  assert.ok(rules([{path: 'a.ts', text: 'async function load() { return 1 }\nexport function f() {\n  const p = load()\n  return p === undefined\n}\n'}]).includes('promise-misuse'), 'a Promise is never undefined')
+  assert.ok(rules([{path: 'a.ts', text: 'export function f(l: number, h: number) {\n  const mid = Math.floor(l + h / 2)\n  return mid\n}\n'}]).includes('operator-precedence'))
+  assert.ok(rules([{path: 'a.ts', text: 'export function f(l: number, h: number) {\n  const mid = (l + h / 2) | 0\n  return mid\n}\n'}]).includes('operator-precedence'))
+  assert.ok(!rules([{path: 'a.ts', text: 'export function f(l: number, h: number) {\n  const mid = ((l + h) / 2) | 0\n  return mid\n}\n'}]).includes('operator-precedence'))
+  assert.ok(rules([{path: 'a.ts', text: 'export class A {\n  load = async () => 1\n  run() {\n    if (this.load()) return 1\n    return 0\n  }\n}\n'}]).includes('promise-misuse'), 'an async arrow in a class field')
+  assert.ok(!rules([{path: 'a.ts', text: 'export class A {\n  load = async () => 1\n  constructor() { this.load = () => Promise.resolve(2) }\n  run() {\n    if (this.load()) return 1\n    return 0\n  }\n}\n'}]).includes('promise-misuse'), 'reassigned in the class')
+  // Stored feedback of the wrong shape is ignored entry by entry instead of breaking ranking.
+  for (const bad of [{version: 2, votes: 5, hiddenRules: [1]}, {version: 2, votes: {a: {v: 'helpful', r: 'r', at: 'x'}}, hiddenRules: {p: 5}}, {version: 2, votes: {}, hiddenRules: {p: {r: 1}}}]) {
+    const raw = JSON.stringify(bad)
+    assert.ok(Number.isFinite(PerchFeedback.score(raw, {rule: 'r', kind: 'Logic'})))
+    assert.equal(PerchFeedback.apply(raw, [{rule: 'r', kind: 'Logic', severity: 'low', certainty: 'possible'}], 'p').notes.length, 1)
+  }
+  assert.equal(PerchFeedback.apply(JSON.stringify({version: 2, votes: {}, hiddenRules: {p: ['r', 7]}}), [{rule: 'r', kind: 'Logic', severity: 'low', certainty: 'possible'}], 'p').hidden.length, 1)
+})
+check('suggested corrections and scoped built-ins (3.8.1 release)', () => {
+  const sug = (path, text, rule) => review([{path, text}]).notes.filter(n => n.rule === rule || n.title === rule).map(n => n.suggestion)
+  // Corrections are built from the original line: strings, comments and spacing survive, no placeholders.
+  assert.deepEqual(sug('a.js', 'const n = ["10", "20"].map(parseInt);\n', 'parseInt receives the index as radix'), ['const n = ["10", "20"].map(s => parseInt(s, 10));'])
+  assert.deepEqual(sug('a.py', 'def f(x):\n    if x==None:\n        return 1\n', 'Compare None with is'), ['    if x is None:'])
+  assert.deepEqual(sug('a.py', 'def f(x):\n    if x != None:  # "!= None"\n        return 1\n', 'Compare None with is'), ['    if x is not None:  # "!= None"'])
+  assert.deepEqual(sug('a.py', 'def f(value):\n    if value is "hello":\n        return 1\n', 'Identity used for a value'), ['    if value == "hello":'])
+  assert.deepEqual(sug('a.py', 'def f(v):\n    if v is not 5:  # is 5\n        return 1\n', 'Identity used for a value'), ['    if v != 5:  # is 5'])
+  assert.deepEqual(sug('a.js', 'export const f = x => x !== NaN // "NaN"\n', 'Comparison with NaN'), ['export const f = x => !Number.isNaN(x) // "NaN"'])
+  assert.deepEqual(sug('a.js', 'export const g = (s) => s.indexOf("a, b") > 0\n', 'First position is missed'), ['export const g = (s) => s.indexOf("a, b") >= 0'])
+  assert.deepEqual(sug('a.js', "export const c = (o) => JSON.parse(JSON.stringify(o)) // 'copy'\n", 'Deep copy through JSON'), ["export const c = (o) => structuredClone(o) // 'copy'"])
+  assert.deepEqual(sug('a.py', 'def f(d):\n    for k in d.keys():  # "x.keys()"\n        print(k)\n', 'Unnecessary .keys()'), ['    for k in d:  # "x.keys()"'])
+  assert.deepEqual(sug('a.js', "export function t(x) {\n  if (typeof x === 'strng') return 'strng'\n}\n", 'typeof-value'), ["  if (typeof x === 'string') return 'strng'"])
+  assert.deepEqual(sug('a.ts', 'export function m(lo: number, hi: number) {\n  const mid = Math.floor(lo + hi / 2) // "mid"\n  return mid\n}\n', 'operator-precedence'), ['  const mid = Math.floor((lo + hi) / 2) // "mid"'])
+  assert.deepEqual(sug('a.js', 'export const last = (a) => a[a.length] // "a[a.length]"\n', 'index-past-end'), ['export const last = (a) => a[a.length - 1] // "a[a.length]"'])
+  assert.deepEqual(sug('a.py', 'import yaml\ndef f(s):\n    return yaml.load(s, Loader=yaml.FullLoader)\n', 'Unsafe YAML loading'), [''], 'safe_load takes no Loader argument')
+  // Every suggestion shown is checked: it must change the line and the file must still parse.
+  assert.equal(PerchEngine.checkFix('a.js', 'const x = 1\n', 1, 'const x = (1'), '')
+  assert.equal(PerchEngine.checkFix('a.js', 'const x = 1\n', 1, 'const x = 1'), '')
+  assert.equal(PerchEngine.checkFix('a.ts', 'const x: number = 1\n', 1, 'const x: number = 1 +'), '')
+  assert.equal(PerchEngine.checkFix('a.py', 'x = 1\n', 1, 'x = (1'), '')
+  assert.equal(PerchEngine.checkFix('a.js', 'const x = 1\n', 1, 'const x = 2'), 'const x = 2')
+  // Reverse loops: the suggested header reads every item exactly once. The fixtures are this test's
+  // own code, run before and after the suggested line replaces the reported one.
+  const loop = (header, body = 'sum += a[i]') => 'export function total(a) {\n  let sum = 0\n  ' + header + '\n    ' + body + '\n  return sum\n}\n'
+  const run = (text, a) => new Function(text.replace('export ', '') + '\nreturn total')()(a)
+  for (const header of ['for (let i = a.length; i > 0; --i)', 'for (let i = a.length; i >= 0; i--)', 'for (let i = a.length; i !== 0; i--)', 'for (let i = a.length; 0 < i; i -= 1)',
+    'for (let i = a.length; i >= 1; i = i - 1)', 'for (let i = a.length; i; i--)', 'for (let i = a.length; i > -1; --i)',
+    'for (let i = a.length; i >= -1; --i)', 'for (let i = a.length; i !== -2; --i)']) {
+    const text = loop(header), n = review([{path: 'a.js', text}]).notes.find(x => x.rule === 'index-past-end')
+    assert.ok(n && n.line === 3 && n.suggestion, header)
+    const lines = text.split('\n'); lines[2] = n.suggestion
+    const fixed = lines.join('\n')
+    for (const a of [[], [10], [10, 20, 30]]) assert.equal(run(fixed, a), a.reduce((x, y) => x + y, 0), header + ' on ' + JSON.stringify(a))
+    assert.ok(Number.isNaN(run(text, [10, 20, 30])), 'the original reads a[a.length]')
+    assert.equal(review([{path: 'a.js', text: fixed}]).notes.filter(x => x.rule === 'index-past-end').length, 0, 'the fix is not reported again')
+  }
+  assert.equal(sug('a.js', loop('for (let i = a.length; i > 0; i -= 2)'), 'index-past-end')[0], '', 'no rewrite for a step other than 1')
+  // Guards: one after the read, or one that doesn't rule out a.length, protects nothing.
+  assert.equal(sug('a.js', loop('for (let i = a.length; i >= 0; i--) {', 'sum += a[i]\n    if (i === a.length) continue\n  }'), 'index-past-end').length, 1)
+  assert.equal(sug('a.js', loop('for (let i = a.length; i >= 0; i--) {', 'if (i > a.length) continue\n    sum += a[i]\n  }'), 'index-past-end').length, 1)
+  assert.equal(sug('a.js', loop('for (let i = a.length; i >= 0; i--) {', 'if (i >= a.length) continue\n    sum += a[i]\n  }'), 'index-past-end').length, 0)
+  // Forward loop guarded on its own line is an end marker, not a bug.
+  assert.equal(sug('a.js', loop('for (let i = 0; i <= a.length; i++) if (i < a.length) sum += a[i]', ''), 'Loop runs one step too far').length, 0)
+  assert.deepEqual(sug('a.js', loop('for (let i = 0; i <= a.length; i++)'), 'Loop runs one step too far'), ['  for (let i = 0; i < a.length; i++)'])
+  // Built-ins follow lexical scope: shadowed in one function only, the rest of the file is still checked.
+  const at = (path, text, title) => review([{path, text}]).notes.filter(n => n.title === title).map(n => n.line)
+  assert.deepEqual(at('a.js', 'function convert(parseInt, values) {\n    return values.map(parseInt);\n}\nconvert(Number, ["10", "20"]);\n', 'parseInt receives the index as radix'), [])
+  assert.deepEqual(at('a.js', 'function convert(parseInt, values) {\n    return values.map(parseInt);\n}\nexport const bad = ["1", "2"].map(parseInt)\n', 'parseInt receives the index as radix'), [4])
+  assert.deepEqual(at('a.js', 'export function f(NaN, x) {\n  return x === NaN\n}\nexport const g = y => y === NaN\n', 'Comparison with NaN'), [4])
+  assert.deepEqual(at('a.js', 'export function f(Array) {\n  return new Array(3).fill([])\n}\nexport const g = new Array(3).fill([])\n', 'Every slot shares one object'), [4])
+  assert.deepEqual(at('a.js', 'const JSON = {parse: x => x, stringify: x => x}\nexport const c = o => JSON.parse(JSON.stringify(o))\n', 'Deep copy through JSON'), [])
+  assert.deepEqual(at('a.py', 'def f(sorted, xs):\n    return sorted(xs)[0]\n\ndef g(xs):\n    return sorted(xs)[0]\n', 'Full sort for one item'), [5])
+  assert.deepEqual(at('a.py', 'def f(xs):\n    len = lambda v: 3\n    for i in range(len(xs) + 1):\n        print(xs[i])\n\ndef g(xs):\n    for i in range(len(xs) + 1):\n        print(xs[i])\n', 'Range may run past the end'), [7])
+  assert.equal(review([{path: 'a.js', text: '#!/usr/bin/env node\nconst code = 1\nexport { code }\n'}]).notes.filter(n => n.rule === 'misspelled-name').length, 0, 'a shebang is not code')
+  assert.equal(review([{path: 'a.js', text: 'const pages = 1\nexport const e = p => new Error(`\\`pages${p}\\` and modules`)\nconst module = 2\nexport { pages, module }\n'}]).notes.filter(n => n.rule === 'misspelled-name').length, 0, 'escaped backticks stay inside the template')
+  assert.equal(review([{path: 'a.js', text: 'const module = 1, name = 2\nexport const m = x => `a ${x ? `b` : `c`} d`\nexport const n = y => `modules named ${y}`\nexport { module, name }\n'}]).notes.filter(n => n.rule === 'misspelled-name').length, 0, 'templates nested in ${} keep the outer one masked')
+  assert.deepEqual(PerchEngine.clean(['a(`x ${f(`y`)} z`, b)', 'c(`', '${ {k: `}`} } q`)', 'd("s")'], false), ['a(               , b)', 'c(', '                )', 'd(Q  )'], 'nested templates, across lines')
+  // One long Python statement with many calls (a table of calls) took 9.6 s before 3.8.1: the
+  // comprehension check rescanned the statement from its start for every call.
+  const table = 'def f(a, b):\n    return a\n\nTABLE = [\n' + Array.from({length: 4000}, (_, k) => '    f(' + k + ', [y for y in range(3)]),\n').join('') + ']\n'
+  const started = performance.now(); PerchEngine.analyzeFile('t.py', table)
+  assert.ok(performance.now() - started < 2000, 'long statement reviewed in ' + Math.round(performance.now() - started) + ' ms')
+  // Array.find returns the element, not a position; indexOf, findIndex and str.find return positions.
+  assert.deepEqual(at('a.js', 'export const g = (xs) => xs.find(x => x.id) > 0\n', 'First position is missed'), [])
+  assert.deepEqual(at('a.js', 'export const g = (xs) => xs.findIndex(x => x.id) > 0\n', 'First position is missed'), [1])
+  assert.deepEqual(at('a.py', 'def f(s):\n    return s.find("a") > 0\n', 'First position is missed'), [2])
+})
+check('final correction pass: NaN operands, forward loops, Q names (3.8.1)', () => {
+  const notes = (path, text, title) => review([{path, text}]).notes.filter(n => n.title === title)
+  // NaN: the suggestion wraps the whole operand the syntax tree delimits. Each fixture is this test's
+  // own code, run before and after the suggested line replaces the reported one.
+  const fn = (params, expr) => 'export function f(' + params + ') {\n  return ' + expr + '\n}\n'
+  const call = (text, args) => new Function(text.replace('export ', '') + '\nreturn f')()(...args)
+  // [params, expression, expected suggestion, [args, expected result of the corrected line]...]
+  const nanCases = [
+    ['x, y', 'x + y === NaN', '  return Number.isNaN(x + y)', [[[1, 2], false], [[1, NaN], true], [[Infinity, -Infinity], true]]],
+    ['x, y', '(x, y) === NaN', '  return Number.isNaN((x, y))', [[[1, NaN], true], [[NaN, 1], false]]],
+    ['x, y', 'NaN !== (x, y)', '  return !Number.isNaN((x, y))', [[[1, NaN], false], [[NaN, 1], true]]],
+    ['x, y', 'NaN == x * y - 1', '  return Number.isNaN(x * y - 1)', [[[2, 3], false], [[NaN, 1], true]]],
+    ['x', 'x !== NaN', '  return !Number.isNaN(x)', [[[1], true], [[NaN], false]]],
+    ['x', 'NaN != -x', '  return !Number.isNaN(-x)', [[[4], true], [[NaN], false]]],
+    ['o', 'Math.sqrt(o.v) === NaN', '  return Number.isNaN(Math.sqrt(o.v))', [[[{v: 4}], false], [[{v: -1}], true]]],
+    ['x, y', '(x / y) === NaN && y > 0', '  return Number.isNaN(x / y) && y > 0', [[[1, 2], false], [[0, 0], false], [[NaN, 1], true]]],
+    ['a', 'a.map(v => v * 2)[0] === NaN', '  return Number.isNaN(a.map(v => v * 2)[0])', [[[[1]], false], [[[NaN]], true]]],
+  ]
+  for (const [params, expr, want, runs] of nanCases) {
+    const text = fn(params, expr), found = notes('a.js', text, 'Comparison with NaN')
+    assert.deepEqual(found.map(n => [n.line, n.suggestion]), [[2, want]], expr)
+    const fixed = text.split('\n'); fixed[1] = found[0].suggestion
+    for (const [args, expected] of runs) assert.equal(call(fixed.join('\n'), args), expected, expr + ' on ' + JSON.stringify(args))
+    // the original gives the same answer for every input
+    assert.equal(new Set(runs.map(([args]) => call(text, args))).size, 1, 'the original is constant: ' + expr)
+    assert.equal(notes('a.js', fixed.join('\n'), 'Comparison with NaN').length, 0, 'fixed code is clean: ' + expr)
+  }
+  assert.deepEqual(notes('a.ts', 'export const f = (x: unknown) => (x as number) === NaN\n', 'Comparison with NaN').map(n => n.suggestion), ['export const f = (x: unknown) => Number.isNaN(x as number)'])
+  assert.deepEqual(notes('a.js', 'export const f = () => NaN === NaN\n', 'Comparison with NaN').map(n => n.suggestion), [''])
+  assert.equal(notes('a.js', 'export function f(NaN, x) { return x === NaN }\n', 'Comparison with NaN').length, 0, 'a parameter named NaN')
+  // Forward loops: the read must happen on the last pass; a check after the read protects nothing.
+  const loop = body => 'export function total(a) {\n  let sum = 0\n  for (let i = 0; i <= a.length; ++i) {\n' + body + '\n  }\n  return sum\n}\n'
+  const run = (text, a) => new Function(text.replace('export ', '') + '\nreturn total')()(a)
+  const after = loop('    sum += a[i];\n    if (i === a.length) break;')
+  const found = notes('a.js', after, 'Loop runs one step too far')
+  assert.deepEqual(found.map(n => [n.line, n.suggestion]), [[3, '  for (let i = 0; i < a.length; ++i) {']])
+  const fixedLoop = after.split('\n'); fixedLoop[2] = found[0].suggestion
+  for (const a of [[], [10], [10, 20, 30]]) assert.equal(run(fixedLoop.join('\n'), a), a.reduce((x, y) => x + y, 0), JSON.stringify(a))
+  assert.ok(Number.isNaN(run(after, [10, 20, 30])), 'the original adds a[a.length]')
+  for (const body of ['    if (i === a.length) break;\n    sum += a[i];', '    if (i < a.length) sum += a[i];', '    if (i >= a.length) continue;\n    sum += a[i];', '    sum += i < a.length ? a[i] : 0;', '    marks.push(i);'])
+    assert.equal(notes('a.js', loop(body), 'Loop runs one step too far').length, 0, body)
+  for (const body of ['    if (i > a.length) break;\n    sum += a[i];', '    sum += a[i];\n    if (i === a.length) return sum;'])
+    assert.equal(notes('a.js', loop(body), 'Loop runs one step too far').length, 1, body)
+  assert.deepEqual(notes('a.js', 'export function f(a) {\n  let s = 0\n  for (let i = 0; a.length >= i; i += 1) s += a[i]\n  return s\n}\n', 'Loop runs one step too far').map(n => n.suggestion), ['  for (let i = 0; a.length > i; i += 1) s += a[i]'])
+  // Without a syntax tree, the line fallbacks run: NaN without a suggestion, loops with an order-aware guard check.
+  const parser = globalThis.babelParser
+  try {
+    globalThis.babelParser = undefined
+    assert.deepEqual(notes('a.js', fn('x, y', 'x + y === NaN /* no tree */'), 'Comparison with NaN').map(n => n.suggestion), [''])
+    assert.equal(notes('a.js', loop('    sum += a[i]; // no tree\n    if (i === a.length) break;'), 'Loop runs one step too far').length, 1)
+    assert.equal(notes('a.js', loop('    if (i === a.length) break; // no tree\n    sum += a[i];'), 'Loop runs one step too far').length, 0)
+  } finally { globalThis.babelParser = parser }
+  // Python: a name such as Q or Qty is not a string, even though strings are masked as Q.
+  assert.equal(notes('a.py', 'Q = object()\n\ndef is_marker(value):\n    return value is Q\n', 'Identity used for a value').length, 0)
+  assert.deepEqual(notes('a.py', 'def f(value):\n    return value is "hello"\n', 'Identity used for a value').map(n => n.suggestion), ['    return value == "hello"'])
+  assert.deepEqual(notes('a.py', 'def f(value):\n    return value is Qty or value is not "hi"\n', 'Identity used for a value').map(n => n.suggestion), ['    return value is Qty or value != "hi"'])
+  assert.equal(notes('a.py', 'def f(x, Q):\n    if x == 1 or Q:\n        return 1\n', 'Condition is always true').length, 0)
+  assert.equal(notes('a.py', 'def f(x):\n    if x == 1 or "b":\n        return 1\n', 'Condition is always true').length, 1)
+  assert.equal(notes('a.py', 'def f(x, Q):\n    if x == Q and x == "b":\n        return 1\n', 'Condition is always false').length, 0)
+  assert.equal(notes('a.py', 'def f(x):\n    if x == "a" and x == "b":\n        return 1\n', 'Condition is always false').length, 1)
+  assert.equal(notes('a.js', 'export function f(el, Q) {\n  el.innerHTML = Q;\n}\n', 'HTML built from a variable').length, 1)
+  assert.equal(notes('a.js', 'export function f(el) {\n  el.innerHTML = "<b>fixed</b>";\n}\n', 'HTML built from a variable').length, 0)
+})
+check('unsafe source edits keep the warning without a replacement', () => {
+  const nan = text => findings('a.js', text).filter(n => n.title === 'Comparison with NaN')
+  const scoped = nan('export function f(Number, x) { return x === NaN }\nexport const g = x => x === NaN')
+  assert.deepEqual(scoped.map(n => n.suggestion), ['', 'export const g = x => Number.isNaN(x)'])
+  assert.match(scoped[0].action, /local Number/)
+  assert.deepEqual(nan('import Number from "./num.js"\nexport const f = x => NaN != x').map(n => n.suggestion), [''])
+  for (const expr of ['x /* keep */ === NaN', 'NaN !== /* keep */ x']) {
+    assert.deepEqual(nan('export const f = x => ' + expr).map(n => n.suggestion), [''])
+  }
+  assert.equal(nan('export const f = x => x !== NaN /* keep */')[0].suggestion, 'export const f = x => !Number.isNaN(x) /* keep */')
+  const loop = 'export function f(a) { for (let i = a.length; /* keep */ i > 0; --i) log(a[i]) }'
+  assert.deepEqual(findings('a.js', loop).filter(n => n.rule === 'index-past-end').map(n => n.suggestion), [''])
 })
 check('robust on hostile input', () => {
   const long = 'x = ' + ' '.repeat(15000) + '\n' + 'y'.repeat(1700) + '(\n'

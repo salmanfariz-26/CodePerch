@@ -88,13 +88,13 @@ globalThis.PerchPairs = (() => {
     const c = Math.min(Math.max(s, 1e-6), 1 - 1e-6)
     return sigmoid(model.platt[0] * Math.log(c / (1 - c)) + model.platt[1])
   }
-  // Empirical false alarms: of N correct calls in projects the model never
+  // Empirical false alarms: of N argument pairs from correct calls in projects the model never
   // trained on, how many scored at least this high? Returns {count, of}.
   function falseAlarms(s, model) {
     const table = model.false_alarms || []
     if (!table.length) return null
-    // Each row is [the k-th highest correct-call score, k, N]. The count of
-    // correct calls at or above s is the largest k whose score is >= s.
+    // Each row is [the k-th highest score among those pairs, k, N]. The count of
+    // pairs at or above s is the largest k whose score is >= s.
     const of = table[0][2]
     let count = 0
     for (const [score, k] of table) if (score >= s) count = k

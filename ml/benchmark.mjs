@@ -50,8 +50,8 @@ const {readFileSync} = require('node:fs'), {performance} = require('node:perf_ho
 const [dir, inputFile, withAcorn] = process.argv.slice(1)
 const heap0 = process.memoryUsage()
 const t0 = performance.now()
-if (withAcorn === '1') globalThis.acorn = require(dir + '/acorn.js')
-for (const f of ['pairs', 'model', 'structure', 'project', 'engine']) { try { require(dir + '/' + f + '.js') } catch (e) { if (f !== 'structure' && f !== 'project') throw e } }
+if (withAcorn === '1') { globalThis.acorn = require(dir + '/acorn.js'); try { require(dir + '/babel-parser.js') } catch {} }
+for (const f of ['pairs', 'model', 'structure', 'project', 'semantic', 'engine']) { try { require(dir + '/' + f + '.js') } catch (e) { if (f !== 'structure' && f !== 'project' && f !== 'semantic') throw e } }
 const loaded = performance.now()
 const files = JSON.parse(readFileSync(inputFile, 'utf8'))
 const first = PerchEngine.review(files.slice(0, 1))
@@ -107,8 +107,9 @@ for (const f of ['pairs', 'model', 'engine']) {
   writeFileSync(join(scratch, 'old', f + '.js'), execFileSync('git', ['show', BASE + ':docs/' + f + '.js'], {cwd: ROOT}))
   writeFileSync(join(scratch, 'new', f + '.js'), readFileSync(join(ROOT, 'docs', f + '.js')))
 }
-for (const f of ['structure', 'project']) writeFileSync(join(scratch, 'new', f + '.js'), readFileSync(join(ROOT, 'docs', f + '.js')))
+for (const f of ['structure', 'project', 'semantic']) writeFileSync(join(scratch, 'new', f + '.js'), readFileSync(join(ROOT, 'docs', f + '.js')))
 writeFileSync(join(scratch, 'new', 'acorn.js'), readFileSync(join(ROOT, 'docs/vendor/acorn.js')))
+writeFileSync(join(scratch, 'new', 'babel-parser.js'), readFileSync(join(ROOT, 'docs/vendor/babel-parser.js')))
 
 // ---- model inference, in this process
 globalThis.PerchModel = undefined
@@ -131,7 +132,7 @@ const result = {
   input: {source: set.name, files: set.files.length, lines: set.lines},
   model: {kind: globalThis.PerchModel.kind, featureAndScoreMicroseconds: round(median(per) / 1000, 3), checksum: Math.round(sink) > 0},
   sizeBytes: {
-    model: size('docs/model.js'), pairs: size('docs/pairs.js'), engine: size('docs/engine.js'), structure: size('docs/structure.js'), project: size('docs/project.js'), acorn: size('docs/vendor/acorn.js'),
+    model: size('docs/model.js'), pairs: size('docs/pairs.js'), engine: size('docs/engine.js'), structure: size('docs/structure.js'), project: size('docs/project.js'), semantic: size('docs/semantic.js'), acorn: size('docs/vendor/acorn.js'), babelParser: size('docs/vendor/babel-parser.js'),
     base: ['pairs', 'model', 'engine'].reduce((s, f) => s + statSync(join(scratch, 'old', f + '.js')).size, 0),
   },
   baseRef: BASE,

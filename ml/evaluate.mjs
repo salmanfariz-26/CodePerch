@@ -46,3 +46,5 @@ for(const [i,row] of cases.entries()){
   }
 }
 console.log({tp,tn,fp,fn,precision:tp/(tp+fp),recall:tp/(tp+fn)})
+// --check (CI): fail on any false alarm, or if fewer swaps are caught than the 3.3 model catches (19 of 30).
+if(process.argv.includes('--check') && (fp>0 || tp<19)){console.error('Regression: '+fp+' false alarms, '+tp+' of 30 swaps caught (expected 0 and at least 19).');process.exit(1)}

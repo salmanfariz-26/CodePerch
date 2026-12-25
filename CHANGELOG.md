@@ -1,5 +1,156 @@
 # Changelog
 
+## 3.8.1 (stabilization)
+
+- **NaN comparisons use the syntax tree.** `return x + y === NaN` suggested `return x + Number.isNaN(y)`, because the operand was found with a pattern. The check now runs on the syntax tree and wraps the whole other operand: `return Number.isNaN(x + y)`, also for reversed comparisons, `!=`/`!==`, negation, calls and nested expressions, and only when `NaN` is the global. Without a tree (parser not loaded) the finding is still shown, with no suggestion. Tests run each corrected fixture on inputs that are and aren't NaN.
+- **Forward loops follow the control flow.** `for (let i = 0; i <= a.length; ++i) { sum += a[i]; if (i === a.length) break; }` was missed: a comparison anywhere in the next lines was taken as a guard. The check now runs on the syntax tree with the same analysis as reverse loops: it is reported only when the body reads `a[i]` with nothing before the read that rules out `i === a.length`. A loop that never reads `a[i]` is not reported. Without a tree, the line fallback now only counts a comparison that comes before the first read.
+- **Names that start with Q.** Strings are masked as `Q` for detection, so `value is Q` (a sentinel object) was reported as an identity check against a string, and `x is QuerySet` on real code too. A `Q` now counts as a string only where the original line has a quote at that column. The same check now applies to the always-true/always-false condition rules, `innerHTML = Q` (now reported as a variable) and `require(Q)`.
+- **Suggested corrections are built from the original line.** Detection still reads a masked copy of each line (strings and comments blanked), but every correction is now applied at the same columns of the original line, so string literals, comments, spacing and indentation come through unchanged. Before this, suggestions could show the masking placeholders (`[Q   ,Q   ].map(Number)`), lose spaces (`xis None`) or keep a blanked string (`value == Q      :`). Every whole-line suggestion is shown only if it changes the line and the file still parses with it (Python's checker, or @babel/parser for JavaScript and TypeScript); anything else shows no suggestion. `.map(parseInt)` now suggests `.map(s => parseInt(s, 10))`, which keeps parseInt's behaviour. `yaml.load(..., Loader=...)` no longer suggests `safe_load` with an argument it doesn't take. On 4,263 real files, all 833 suggestions shown kept every string and comment and the line's indentation.
+- **Reverse-loop fixes read every item.** The suggestion rewrites the whole loop header: `for (let i = a.length; i > 0; --i)` becomes `for (let i = a.length - 1; i >= 0; --i)`. Changing only the start would have skipped `a[0]`. The tests run each suggested loop on `[]`, `[10]` and `[10, 20, 30]` and compare with the expected sum. `i !== 0` loops are now reported; a guard `if (i > a.length) continue` no longer counts as protection (it is false at `a.length`); a forward loop guarded on its own line (`for (...; i <= a.length; ...) if (i < a.length) ...`) is not reported.
+- **Built-ins follow scope.** `function convert(parseInt, values) { return values.map(parseInt) }` is no longer reported, while `.map(parseInt)` elsewhere in the same file still is. JavaScript rules about `NaN`, `parseInt`, `Array` and `JSON` use scope resolution on the syntax tree (falling back to the whole file when no tree is available). Python's `sorted`, `range` and `len` count as shadowed only inside the function that binds them. `Array.find(...) > 0` is no longer reported: `find` returns the element; `findIndex`, `lastIndexOf`, `search` and Python's `str.find` and `str.index` are.
+- **Masking fixes.** Escaped backticks and templates nested inside `${...}` no longer end a template literal early, and a `#!` line is not read as code. On real files this removes 10 false "Name may be misspelled" findings.
+- **Long Python statements are fast again.** A statement holding many calls (a large table of calls, for example) was analysed in quadratic time: one 4,612-line real file took 5.8 s and a synthetic 4,000-call table 9.6 s. They now take 65 ms and 94 ms. On 400 real Python files the full review went from 17.8 s to 4.6 s, with identical findings (checked on 2,434 files).
+- **Model evidence wording.** The false-alarm figures are measured on argument pairs, not whole calls. The finding's evidence line, README and model card now say so, with the whole-call rate (about 1 in 400 correct calls) beside it.
+- **Reverse loops read the control flow.** "Loop starts one past the end" now looks at the loop's real start, condition and update, and at what lies between the body start and the read of `a[i]`. It is no longer reported when an `if (i === a.length) continue`, `break`, `return`, an enclosing `if (i < a.length)`, `&&`, `?:` or a change to `i` comes first. It is now reported for `i > 0`, `i >= 1`, `0 <= i`, `i > -1` and a bare `i`, and for `--i`, `i -= 1` and `i = i - 1`. Until now `for (let i = a.length; i > 0; --i) sum += a[i]` was missed.
+- **Built-ins are checked for shadowing.** `const Math = {max: ...}; Math.max("hello")` is no longer treated as the real `Math`. Checks on the syntax tree use scope resolution (`Promise`, `fetch` and `undefined` already did; `Math` didn't). Line rules about `NaN`, `parseInt`, `Array`, and Python's `sorted`, `range` and `len` step aside when the file defines or imports that name.
+- **Found in an audit of tricky inputs** (36 cases over nested scopes, async code, imports, control flow and arithmetic): a Promise compared with `null` or `undefined` (always false) is reported; `Math.floor(lo + hi / 2)` and `(lo + hi / 2) | 0` are reported like `lo + hi / 2`; an async arrow kept in a class field (`load = async () => ...`) counts as async in `this.load()`, unless the class assigns `this.load` again.
+- **A parser that fails to load is reported.** If the syntax-tree parser can't be downloaded, the review still runs, and a notice says that syntax errors and code-flow checks were skipped for JavaScript and TypeScript files. Until now this was silent.
+- **Stored feedback is validated entry by entry.** A malformed value in browser storage (or the Mac app's preferences), such as a list of hidden rules that isn't a list, made every review throw. Bad entries are now dropped and the rest kept.
+- **Model data audited, model kept.** The 142 suspect calls from 3.8 are the buggy line in an older copy of the same file; with them, contradictory labels and forks split across training and evaluation removed, and thresholds chosen on separate validation projects only, the shipped architecture catches about 55 of 116 real bugs with 0.11% of correct argument pairs flagged (0.26% of correct whole calls), and the 3.8 type-aware model about 55 at 0.10% of pairs. No candidate is reliably better, so the model is unchanged. Pair-level and whole-call results are reported separately in ml/MODEL_CARD.md.
+- **Loop header lines are checked.** A line that opens a loop (`for ... {` in JavaScript, `for ...:` in Python) used to skip every line rule, which hid `for (let i = 0; i <= a.length; i++) {`, `for i in range(len(x) + 1):` and `for k in d.keys():`. On 4,263 real files this adds 68 `.keys()` cleanups, 7 `range(len(x) + 1)` findings and 2 `eval()` calls inside a `for` header's sort key. "Loop runs one step too far" now skips loops whose body compares the index with the length first, as path parsers do.
+
+## Continuous integration
+
+- GitHub Actions runs the engine checks, the swapped-argument regression set (`ml/evaluate.mjs --check`, new), the Python tests with model parity, the browser test in Chromium, and the Swift build and checks on macOS, on every pull request and push to main.
+
+## 3.8 (model investigation; the shipped model is unchanged)
+
+- Tried to raise the swapped-argument model's recall on 120 real swaps at the same false-alarm rate: learned token affinities with argument-shape tokens, declared-type features, and training without swaps that wouldn't compile. None beat the 3.3 model in grouped cross-validation at matched false-alarm rates (3 seeds), so it stays. Details and numbers are in ml/MODEL_CARD.md, "3.8 investigation".
+- The dataset build now records a call id and declared types per row, and adds evaluation-only rows for whole-call metrics. The training rows are unchanged.
+- Found 142 calls labelled correct that are identical to a real buggy call. Leaving those out of training and of the false-alarm count, the 3.3 architecture catches about 56 of 120 real swaps at a matched 0.1% false-alarm rate, against about 46 with them counted as correct (mean of 3 seeds).
+
+
+- **One parser for JavaScript.** Plain JavaScript was parsed twice, by acorn for the syntax check and by @babel/parser for the semantic checks. On 11,700 real files (1.68M lines) and 2,000 injected syntax errors, Babel found every error acorn found and reported no file acorn accepted, once a module-only complaint (`with` in an old test file) falls back to script mode. Babel now does both jobs from one parse. The browser loads acorn only if Babel fails to load, and the Mac app no longer bundles it (249 KB). Four old test files that `return` at the top level are accepted now, as Node accepts them in CommonJS.
+- **TypeScript path aliases.** Imports such as `@/lib/auth` resolve through `compilerOptions.paths` and `baseUrl` in the nearest `tsconfig.json` or `jsconfig.json`, so cross-file checks (missing exports, argument counts, Promises) follow them. Opening a folder now picks up those two files, in the browser and the Mac app. They are never reviewed as code. An `extends` chain isn't followed.
+- **Boundaries and arithmetic.** Reading `a[a.length]`, a reverse loop that starts at `a.length` and reads `a[i]`, `Math.max(x)` or `Math.min(x)` with one value, a clamp whose fixed bounds are reversed (always the same result), `mid = lo + hi / 2`, and division or `%` by a variable that is 0 on that path. A zero known only from `x === 0` is skipped, since `1 / x` is the usual test for -0.
+
+### How it was measured
+
+See BENCHMARKS.md, "3.7.1". The parser comparison is `ml/pipeline/eval_js_parsers.mjs`.
+
+## 3.7
+
+Checks that read a real syntax tree, in the browser and the Mac app.
+
+### Syntax
+
+- TypeScript, TSX and JSX files now get a syntax check through @babel/parser 7.29.8 (MIT), as plain JavaScript already did through acorn. The finding names the parser, and TypeScript errors say the file won't build.
+- JSX inside a `.js` file, common in React projects, is no longer reported as a syntax error.
+
+### Semantics (`docs/semantic.js`)
+
+The parser's tree gives scopes, every reference to every declaration and which statements can be reached. From that:
+
+- **Unreachable code**: a statement after return, throw, break or continue, or after an if/else, switch or try whose every path leaves. Python too, by block indentation (a lone `pass` after the exit is ignored).
+- **Missing return** (TypeScript): a function that returns a value on some paths and falls off the end on others. Shapes that are usually meant are left alone: a search loop as the last statement, a last call such as `assertNever(x)`, a switch without default whose cases all return (exhaustive over a union), early `return f()` exits in callbacks, and functions whose declared type allows undefined. Plain JavaScript returns undefined on purpose too often, so it isn't checked there.
+- **Constant comparison**: a `const` that holds a literal, compared with a different literal (`mode === 'light'` when `mode` is `'dark'`), including a switch case that can never match.
+- **Promise misuse**: an async function's result used as a condition or for a property without `await`, for local functions, `this.method()` calls in the same class, and imported functions in another file.
+- **Result of a function that returns nothing**: assigning or testing the result of a function with no value return (not generators, and not methods, which a subclass may override). Across files too.
+- **Dead store**: a variable set and then set again before anything reads it (a `void 0` or other placeholder start value is fine).
+
+Facts about each file's exported functions (async, returns a value, always throws) go into its project summary, so checks across files work from the other file's tree without parsing it again.
+
+### Speed
+
+- The browser loads the TypeScript/JSX parser (513 KB) only when a JavaScript or TypeScript file arrives; Python-only reviews never fetch it.
+- A function-header pattern in `structure.js` backtracked for hundreds of milliseconds on long lines with masked strings. It is now tested only on lines that can match; findings are identical on 911 real files and the whole review of the repository's own JavaScript went from about 310 ms to 105 ms. See [ml/BENCHMARKS.md](ml/BENCHMARKS.md#semantics-on-the-syntax-tree-37).
+
+### Review fixes
+
+- **Every export name counts.** A function exported under several names (`export function ready` and `export default ready`, `export {f as g}`) kept only the last name, so imports of the others weren't checked. Facts now follow aliases, default exports, `export {a as b} from`, re-exported imports and `export * from` (never for default).
+- **Promises kept in variables.** A data-flow pass now follows each local variable through assignments, branches, loops, `try` and closures. `const result = check(); if (result)` is reported, through aliases and for imported functions too. Awaited, overwritten or ambiguous values (`c ? check() : null`) are not. A declared `Promise<T>` return type counts without `async`; `.catch()` and `.finally()` count only on a known Promise, since schema libraries have their own `catch`.
+- **Dismissals belong to their workspace.** In the browser, hiding one finding is stored with the workspace id, so another project or another paste with the same code still shows it. Dismissals of pasted code and selected files are never saved. Older dismissals had no workspace and are not carried over. Rule rankings from feedback stay global, as before. The Mac app already kept dismissals per folder in memory.
+- **Values along each path** (from the same pass): a variable used before anything assigns it, a property read from a value that is null or undefined on every path (also inside `if (x === null)`), and comparisons that fold to a constant (`60 * 60 === 3601`, or `mode === 'b'` inside `if (mode === 'a')`). Restating an earlier check (`else if (x === 37)` after `if (x !== 37)`) and comparing two named constants are left alone. A check for results that are null only sometimes was tried and left out: most such reads in real code were guarded in ways the analysis doesn't follow.
+- The new comparison check found a leftover variable in CodePerch's own `project.js` (`let d = 0` tested with `d < 0`), now removed.
+
+### How it was measured
+
+`ml/pipeline/eval_semantic.mjs` compares the new checks with the TypeScript 5.9 compiler (used only as a reference, never shipped) on 466 real TypeScript files from 16 packages, and injects mistakes that the compiler confirms. `ml/pipeline/eval_semantic_py.py` compares the Python check with Python's own `ast` on 2,581 real files. On clean code, none of the checks the references can judge reported anything they didn't (the compiler has no dead-store check, so that one was measured on injected mistakes and by reading findings on 1.3 million lines of real JavaScript). Recall on injected mistakes is 82% to 100% per check. Details and the open gaps are in the benchmarks.
+
+## 3.6
+
+Local feedback learning, in the browser and the Mac app.
+
+### Feedback on findings
+
+- Each finding can be marked **Helpful**, **Not correct** or **Intended**, hidden once, or hidden as a rule for one project. Pressing a verdict again takes it back, and a new verdict replaces the old one.
+- Findings from a rule you marked move up or down for you. A little of it carries to other rules of the same kind. Every moved finding says why, with a link to your feedback.
+- Confirmed findings, syntax errors and high-severity findings are pinned: they stay in the slot the engine gave them, can't be hidden by rule, and their votes don't change any ranking. Feedback fades with a half-life of 120 days, so nothing is pushed down for good.
+- With no feedback the order is exactly the engine's order.
+- Explanations come from positions: a finding says "higher" only if it moved up and "lower" only if it moved down, compared with the engine's order of exactly the findings on screen (after filters and hidden rules). A finding that moved only because others moved says so; one that stayed put says nothing.
+- Votes are the only stored record of feedback; rule and kind weights are recomputed from them, each vote faded from its own date. Changing or undoing a vote removes exactly what it contributed, however long ago it was given.
+- "Your feedback" (web: under •••; Mac: in the help panel and ••• menu) explains the effect, lists your verdicts per rule and the rules hidden in this project, and resets everything in two steps.
+
+### Privacy
+
+- Feedback is kept only in the browser's local storage or the Mac's preferences, as rule and kind names, verdicts, timestamps and fingerprint hashes. No code, file names, paths or messages are stored.
+- Hidden rules belong to a workspace identity, not a folder name, so two folders called `src` never share them. In the browser, a folder opened with Open folder gets a random id kept with its folder handle (matched again with `isSameEntry`); on the Mac, a folder's id is a salted SHA-256 of its volume and file identifier, so it survives renames. Pasted code, selected files and folders read through the file input have no lasting identity: rules hidden there last until the page is closed and are never saved, and the app says so. Nothing is sent anywhere, and no account is needed. A test checks the stored state for code and paths.
+- One file, `docs/feedback.js`, ranks for both apps; the Mac app runs it in JavaScriptCore.
+
+### How the method was chosen
+
+`ml/pipeline/eval_feedback.mjs` compares six ways of ranking on the engine's real findings for 440 projects from the corpus, with 300 simulated users whose tastes are drawn independently of a finding's certainty or severity. Simulated users are not real people; the numbers show how fast each method adapts to a known taste, not how much real users will gain. NDCG@8 over reviews 2 to 15:
+
+| Method | NDCG@8 | Pinned findings pushed out of the top 8 |
+| --- | --- | --- |
+| Engine order (baseline) | 0.805 | 0 |
+| Vote ratio per rule | 0.858 | 0 |
+| Beta posterior per rule | 0.858 | 0 |
+| **Beta posterior, rule + kind (shipped)** | **0.861** | 0 |
+| Thompson sampling, rule + kind | 0.854 | 0 |
+| Online logistic regression | 0.856 | 0 |
+
+The shipped method beats the baseline by 0.056 (95% interval ±0.006; 272 of 300 users better, 28 worse) and each alternative by 0.004 to 0.008, small but outside the paired 95% intervals. Thompson sampling explores at random, so a user would see the order change without giving feedback; it also scored lowest of the learners. Ranking 400 findings takes 0.58 ms (p50) at the 3,000-vote cap, because weights are recomputed from the votes.
+
+An earlier version of the comparison drew the simulated tastes from the same certainty and severity prior the learners started from, and let pinned findings jump to the top; together that gave every learner a fake head start (0.947 against 0.821 on the first review, before any feedback). Both were removed.
+
+## 3.5.1
+
+Fixes for four reported bugs. Each has a regression test that failed before the fix.
+
+### Python calls follow Python's scope rules
+
+- A call is checked only when the name provably refers to one definition. Parameters, local variables, loop, `with` and `except` targets, imports, lambdas, comprehensions, `global` and `nonlocal`, and names assigned or defined twice all hide or replace a function, as they do in Python. Class bodies are not visible from methods. `def invoke(send): return send(2)` no longer reports a missing argument for an unrelated module-level `send`.
+- Nested functions and closures are now checked, and so are `self.method(...)` calls inside the same class (rated *likely*, since a subclass may override the method), plus `@staticmethod` and `@classmethod`. Methods whose body is only `pass`, `...` or a `raise` are placeholders and are skipped. Calls inside `pytest.raises(TypeError)` blocks, decorated functions and modules that use `exec`, `globals()` or star imports are left alone.
+- Class constructors are checked against `__init__`, including inherited ones from classes in the same file (rated *likely*).
+
+### Calls into other files follow the same scope rules
+
+- A call through an imported name is checked only where that name still means the import. `from helper import send` followed by `def invoke(send): return send(2)` no longer reports a missing argument; the same holds for `import helper as h` with a parameter called `h`, aliases (`import send as deliver`), local assignments, comprehension and lambda variables, and `global` rebinding. A wrong call to the import outside that scope is still found. The swapped-argument model runs only on calls resolved this way.
+- JavaScript and TypeScript get the same rule for the model: parameters of functions, methods and arrows, `catch` variables and block declarations (destructuring included) hide an imported name.
+- Only writes can now make a module "dynamic": `exec` without its own namespace, assignments into `globals()`, `vars()` or `locals()`, `globals().update`, `setattr` on a module, star imports. Reading `globals()` or `sys.modules` no longer hides every module-level name.
+
+### Python argument binding
+
+- Arguments are bound the way CPython binds them: positional, keyword, defaults, keyword-only, positional-only, `*args` and `**kwargs`. New findings: a missing parameter in a keyword call (`send(a=3)`), an unknown keyword, an argument given twice, a positional-only parameter passed by name, a keyword repeated. Calls that use `*x` or `**x` report only what is wrong for every possible expansion.
+- Multi-line calls, triple-quoted string arguments and backslash continuations are read correctly. The same binder now checks calls into other files.
+
+### Finding identity
+
+- Every finding has a unique `id` for selection and a separate `fingerprint` for dismissal, built from the file, rule, enclosing function, the code on the line and which occurrence of that code it is. The same code twice in a file now gives two findings that open and dismiss separately, and a dismissal survives edits elsewhere in the file. Web dismissals saved before 3.5.1 are not carried over, because their keys could match more than one finding.
+- The Mac app uses the same fingerprints for dismissal and for spotting new findings, so a finding that only moved lines is not announced as new.
+
+### Measured
+
+- On 2.73 million lines of real Python (5,721 files), every in-file argument finding was checked by an independent oracle built on Python's `ast` and `inspect.Signature.bind`: 33 findings, all real TypeErrors. 3.5 reported 95 on the same code, of which 11 were false and 68 could not be tied to one definition.
+- Recall on 1,200 bugs injected into real calls, each confirmed by the oracle: 98 to 99% per kind (3.5: 0 to 72%).
+- Calls into other files: recall on injected extra arguments stays at 347 of 361 (96.1%), and no argument finding is raised on the unchanged projects.
+- Review speed is unchanged (39 ms for 10,500 lines); re-review after one edit 1.4 to 1.9 ms (1.1 ms in 3.5). `session.clear()` now empties both of the session's caches.
+
+### Also fixed
+
+- A tuple target such as `(a)[0] = 1` no longer sends the scope reader into endless recursion.
+
 ## 3.5
 
 Cross-file understanding for Python, JavaScript, TypeScript and Java, in a new module (`docs/project.js`) shared by the web worker, the Mac app and Node. A project review now links every file's imports to the files they name, then checks what crosses that boundary.
@@ -70,7 +221,7 @@ The review engine, model and evaluation were rebuilt around real code. The inter
 ### Model
 
 - Retrained the argument-order model on real Java and Python code and 120 real swapped-argument bug fixes (ManySStuBs4J, PySStuBs, CC BY 4.0), with a project-level split and deduplication. Five models were compared on the same data; a 16-unit MLP was chosen on validation.
-- Cross-validated over all 120 real bugs, each scored by a model that never saw its project: 47 caught (39%) at about 1 false alarm per 1,000 correct calls. v0.2 caught 30 (25%) at 0.03%. At that stricter budget the two are about equal. Full results in `ml/MODEL_CARD.md`.
+- Cross-validated over all 120 real bugs, each scored by a model that never saw its project: 47 caught (39%) at about 1 false alarm per 1,000 argument pairs from correct calls. v0.2 caught 30 (25%) at 0.03%. At that stricter budget the two are about equal. Full results in `ml/MODEL_CARD.md`.
 - Now reads Java and calls with up to six arguments (v0.2: JS/TS/Python, two arguments).
 - Findings show an empirical false-alarm count from held-out projects instead of a raw score.
 

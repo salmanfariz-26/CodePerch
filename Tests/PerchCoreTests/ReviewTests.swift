@@ -36,7 +36,11 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     try t.testSharedEngine()
     try t.testLogicAndComplexity()
     try t.testAcrossFiles()
-    print("14 local checks passed")
+    try t.testScopesBindingAndIdentity()
+    try t.testFeedback()
+    try t.testWorkspaceIdentity()
+    try t.testSemantics()
+    print("18 local checks passed")
   }
   func testClassifier() throws {
     let root = try folder()
@@ -80,6 +84,94 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     equal(growth?.kind, .complexity)
     equal(growth?.kind.group, .speed)
   }
+  // 3.6: feedback runs the shared docs/feedback.js and keeps pinned findings in place.
+  func testFeedback() throws {
+    let dir = try folder()
+    try write("import os\ndef f(xs):\n    if xs == None:\n        return sorted(xs)[0]\n    eval(xs)\n", "a.py", dir)
+    let found = try Scanner.scan(dir).findings.filter { $0.path == "a.py" }
+    let suite = "perch-checks-\(UUID().uuidString)"
+    let defaults = try expectValue(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let fb = Feedback(defaults: defaults)
+    let project = Feedback.folderID(dir, defaults: defaults)
+    let before = fb.order(found, project: project).map(\.id)
+    equal(before, found.map(\.id))
+    let pinned = try expectValue(found.first { fb.pinned($0) })
+    let free = found.filter { !fb.pinned($0) }
+    expect(free.count >= 2)
+    fb.record(free[0], .incorrect)
+    equal(fb.verdict(free[0]), .incorrect)
+    let after = fb.order(found, project: project)
+    equal(after.last?.id, free[0].id)
+    equal(after.firstIndex { $0.id == pinned.id }, found.firstIndex { $0.id == pinned.id })
+    // Explanations come from positions: the marked one moved down, the pinned one has none.
+    let why = fb.explain(base: found, ranked: after)
+    expect(why[free[0].id]?.reason?.contains("lower") == true && why[pinned.id] == nil)
+    // Hidden per project; pinned rules can't be hidden.
+    fb.hideRule(free[1].rule, project: project)
+    fb.hideRule(pinned.rule, project: project)
+    let shown = fb.order(found, project: project).map(\.id)
+    expect(!shown.contains(free[1].id) && shown.contains(pinned.id))
+    equal(fb.order(found, project: "folder:other").count, found.count)
+    // Session-scoped projects are never saved; folder projects are.
+    let session = Feedback.sessionID()
+    fb.hideRule(free[0].rule, project: session)
+    equal(fb.hiddenRules(project: session), [free[0].rule])
+    let reopened = Feedback(defaults: defaults)
+    equal(reopened.hiddenRules(project: session), [])
+    expect(reopened.hiddenRules(project: project).contains(free[1].rule))
+    // Stored as rule names and verdicts, never code or paths; survives a restart; resets.
+    let saved = defaults.string(forKey: "perch-feedback-v1") ?? ""
+    expect(!saved.contains("a.py") && !saved.contains("sorted") && !saved.contains("eval(xs)") && !saved.contains(dir.path))
+    equal(reopened.verdict(free[0]), .incorrect)
+    fb.reset()
+    equal(fb.order(found, project: project).map(\.id), before)
+    expect(fb.isEmpty)
+  }
+  // 3.6: folder ids are private and collision-resistant.
+  func testWorkspaceIdentity() throws {
+    let suite = "perch-ids-\(UUID().uuidString)"
+    let defaults = try expectValue(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let one = try folder().appendingPathComponent("src"), two = try folder().appendingPathComponent("src")
+    for d in [one, two] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+    let a = Feedback.folderID(one, defaults: defaults), b = Feedback.folderID(two, defaults: defaults)
+    expect(a != b && a.hasPrefix("folder:") && !a.contains("src"))
+    equal(Feedback.folderID(one, defaults: defaults), a)
+    // A rename keeps the identity (volume and file identifier, not the path).
+    let renamed = one.deletingLastPathComponent().appendingPathComponent("app")
+    try FileManager.default.moveItem(at: one, to: renamed)
+    equal(Feedback.folderID(renamed, defaults: defaults), a)
+    // Another install (another salt) gives another id for the same folder.
+    let otherSuite = "perch-ids-\(UUID().uuidString)"
+    let other = try expectValue(UserDefaults(suiteName: otherSuite))
+    defer { other.removePersistentDomain(forName: otherSuite) }
+    expect(Feedback.folderID(renamed, defaults: other) != a)
+    expect(Feedback.sessionID() != Feedback.sessionID())
+  }
+  func expectValue<T>(_ v: T?, line: UInt = #line) throws -> T {
+    guard let v else { throw CocoaError(.featureUnsupported) }
+    return v
+  }
+  func testScopesBindingAndIdentity() throws {
+    let root = try folder()
+    try write("def send(a, b):\n    return a + b\n\ndef invoke(send):\n    return send(2)\n\nsend(a=3)\n", "calls.py", root)
+    try write("def first(values):\n    return sorted(values)[0]\n\ndef second(values):\n    return sorted(values)[0]\n", "twice.py", root)
+    let report = try Scanner.scan(root)
+    let calls = report.findings.filter { $0.path == "calls.py" && $0.title.contains("argument") }
+    equal(calls.map(\.line), [7])
+    equal(calls.first?.title, "Missing argument")
+    // Across files: a parameter that shadows an imported function is not that function.
+    let other = try folder()
+    try write("def send(a, b):\n    return a + b\n", "helper.py", other)
+    try write("from helper import send\n\ndef invoke(send):\n    return send(2)\n\nsend(1)\n", "main.py", other)
+    let linked = try Scanner.scan(other).findings.filter { $0.path == "main.py" && $0.title.contains("argument") }
+    equal(linked.map(\.line), [6])
+    let sorts = report.findings.filter { $0.path == "twice.py" && $0.title == "Full sort for one item" }
+    equal(sorts.count, 2)
+    expect(Set(sorts.map(\.id)).count == 2)
+    expect(Set(sorts.map(\.muteKey)).count == 2)
+  }
   func testAcrossFiles() throws {
     let root = try folder()
     try write("", "pkg/__init__.py", root)
@@ -91,6 +183,27 @@ func shouldFail<T>(_ value: @autoclosure () throws -> T, line: UInt = #line) {
     equal(call?.certainty, .confirmed)
     expect(call?.reason.contains("pkg/shapes.py") == true)
     expect(report.findings.contains { $0.path == "main.py" && $0.line == 1 && $0.title == "Imported name not found" })
+  }
+  // 3.7: the syntax tree layer runs in JavaScriptCore too: TypeScript syntax, control flow,
+  // and an async function's Promise used as a condition in another file.
+  func testSemantics() throws {
+    let root = try folder()
+    try write("export async function isAdmin(id: string) {\n  return id === 'root'\n}\n", "src/auth.ts", root)
+    try write("import {isAdmin} from './auth'\nexport function show(id: string) {\n  if (isAdmin(id)) return 'admin'\n  return 'user'\n}\n", "src/page.ts", root)
+    try write("export function f(x: number {\n  return x\n}\n", "src/broken.ts", root)
+    try write("export function g(x: number): number {\n  return x\n  console.log(x)\n}\n", "src/dead.ts", root)
+    let report = try Scanner.scan(root)
+    let rule = { (path: String, line: Int, title: String) in
+      report.findings.contains { $0.path == path && $0.line == line && $0.title == title } }
+    expect(rule("src/page.ts", 3, "Promise used as a condition"))
+    expect(report.findings.contains { $0.path == "src/broken.ts" && $0.title == "Syntax error" && $0.reason.contains("TypeScript") })
+    expect(report.findings.contains { $0.path == "src/dead.ts" && $0.line == 3 && $0.rule == "unreachable-code" })
+    // 3.7.1: tsconfig path aliases are read from the folder, and the config is never reviewed as code.
+    try write("{\n  // aliases\n  \"compilerOptions\": { \"paths\": { \"@/*\": [\"src/*\"] } }\n}\n", "tsconfig.json", root)
+    try write("import {isAdmin} from '@/auth'\nexport function badge(id: string) {\n  const admin = isAdmin(id)\n  if (admin) return 'admin'\n  return 'user'\n}\n", "src/badge.ts", root)
+    let aliased = try Scanner.scan(root)
+    expect(aliased.findings.contains { $0.path == "src/badge.ts" && $0.line == 4 && $0.rule == "promise-misuse" })
+    expect(!aliased.findings.contains { $0.path == "tsconfig.json" })
   }
   func folder() throws -> URL {
     let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

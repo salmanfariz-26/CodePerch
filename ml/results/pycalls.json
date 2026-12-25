@@ -1,0 +1,64 @@
+{
+ "files": 5721,
+ "lines": 2729256,
+ "findings": {
+  "current": {
+   "total": 33,
+   "confirmed real": 21,
+   "likely real": 12
+  },
+  "main": {
+   "total": 95,
+   "confirmed false": 11,
+   "confirmed real": 16,
+   "confirmed unresolved": 2,
+   "likely unresolved": 66
+  }
+ },
+ "recall": {
+  "current": {
+   "argument twice": {
+    "found": 297,
+    "of": 300,
+    "recall": 0.99
+   },
+   "extra argument": {
+    "found": 294,
+    "of": 300,
+    "recall": 0.98
+   },
+   "missing argument": {
+    "found": 295,
+    "of": 300,
+    "recall": 0.983
+   },
+   "unknown keyword": {
+    "found": 295,
+    "of": 300,
+    "recall": 0.983
+   }
+  },
+  "main": {
+   "argument twice": {
+    "found": 0,
+    "of": 300,
+    "recall": 0.0
+   },
+   "extra argument": {
+    "found": 213,
+    "of": 300,
+    "recall": 0.71
+   },
+   "missing argument": {
+    "found": 209,
+    "of": 300,
+    "recall": 0.697
+   },
+   "unknown keyword": {
+    "found": 0,
+    "of": 300,
+    "recall": 0.0
+   }
+  }
+ }
+}

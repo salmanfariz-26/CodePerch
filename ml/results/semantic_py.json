@@ -1,0 +1,15 @@
+{
+ "about": "Python unreachable-code check against Python's ast on real files (see the header of ml/pipeline/eval_semantic_py.py).",
+ "files": 2581,
+ "lines": 1394822,
+ "clean": {
+  "agree": 34,
+  "ours_only": 0,
+  "ast_only": 8
+ },
+ "injected": {
+  "confirmed_by_ast": 300,
+  "same_line": 300,
+  "recall_same_line": 1.0
+ }
+}

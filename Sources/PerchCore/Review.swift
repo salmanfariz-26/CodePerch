@@ -51,11 +51,25 @@ public struct Finding: Identifiable, Equatable, Sendable {
   public let fromClassifier: Bool
   public let certainty: Certainty
   public let why: String
-  public var id: String { "\(path):\(line):\(kind.rawValue):\(title)" }
+  /// Unique within one review; used to select a finding.
+  public var id: String { identity.isEmpty ? "\(path):\(line):\(kind.rawValue):\(title)" : identity }
+  /// Used to remember a dismissal. From the shared engine it leaves out the line
+  /// number, so edits elsewhere in the file keep the dismissal.
+  public var muteKey: String { fingerprint.isEmpty ? id : fingerprint }
+  public let identity: String
+  public let fingerprint: String
+  /// The rule that raised it and its severity (low, medium, high), for feedback ranking.
+  public let rule: String
+  public let severity: String
   public init(
     _ kind: Kind, _ title: String, _ reason: String, _ action: String, _ path: String, _ line: Int,
-    ai: Bool = false, classifier: Bool = false, certainty: Certainty = .likely, why: String = ""
+    ai: Bool = false, classifier: Bool = false, certainty: Certainty = .likely, why: String = "",
+    identity: String = "", fingerprint: String = "", rule: String = "", severity: String = ""
   ) {
+    self.rule = rule.isEmpty ? title : rule
+    self.severity = severity
+    self.identity = identity
+    self.fingerprint = fingerprint
     self.certainty = certainty
     self.why = why
     self.kind = kind
@@ -157,7 +171,9 @@ public enum Scanner {
         result.excluded += 1
         continue
       }
-      guard info.isRegularFile == true, supported.contains(file.pathExtension.lowercased()) else {
+      guard info.isRegularFile == true,
+        supported.contains(file.pathExtension.lowercased()) || SharedEngine.isProjectConfig(path)
+      else {
         continue
       }
       guard (info.fileSize ?? Int.max) <= 128_000,

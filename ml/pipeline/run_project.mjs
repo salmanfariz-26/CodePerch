@@ -7,6 +7,8 @@ globalThis.acorn = createRequire(import.meta.url)('../../docs/vendor/acorn.js')
 import '../../docs/pairs.js'
 import '../../docs/model.js'
 import '../../docs/structure.js'
+import '../../docs/vendor/babel-parser.js'
+import '../../docs/semantic.js'
 import '../../docs/project.js'
 import '../../docs/engine.js'
 const CROSS = new Set(['import-missing', 'cross-file-arg-count', 'import-cycle'])

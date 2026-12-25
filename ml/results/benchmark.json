@@ -13,59 +13,61 @@
  },
  "model": {
   "kind": "mlp",
-  "featureAndScoreMicroseconds": 9.451,
+  "featureAndScoreMicroseconds": 9.62,
   "checksum": true
  },
  "sizeBytes": {
   "model": 3625,
   "pairs": 11678,
-  "engine": 52548,
-  "structure": 31447,
-  "project": 43708,
+  "engine": 55043,
+  "structure": 31730,
+  "project": 68407,
+  "semantic": 35452,
   "acorn": 248507,
+  "babelParser": 513381,
   "base": 10670
  },
  "baseRef": "fbf9d89",
  "base": {
-  "processStartMs": 26.15,
-  "coldStartMs": 28.2,
-  "scriptLoadMs": 0.68,
-  "firstFileMs": 1.37,
-  "warmReviewMs": 6.5,
+  "processStartMs": 25.48,
+  "coldStartMs": 27.57,
+  "scriptLoadMs": 0.71,
+  "firstFileMs": 1.38,
+  "warmReviewMs": 6.62,
   "incrementalOneFileMs": null,
   "incrementalAnalyzedReused": null,
-  "heapAfterReviewMB": 7.2,
+  "heapAfterReviewMB": 10.5,
   "rssMB": 75.7,
   "notes": 3
  },
  "current": {
-  "processStartMs": 28.11,
-  "coldStartMs": 36.67,
-  "scriptLoadMs": 2.08,
-  "firstFileMs": 6.49,
-  "warmReviewMs": 39.25,
-  "incrementalOneFileMs": 1.09,
+  "processStartMs": 26.95,
+  "coldStartMs": 36.47,
+  "scriptLoadMs": 2.69,
+  "firstFileMs": 6.77,
+  "warmReviewMs": 37.84,
+  "incrementalOneFileMs": 1.9,
   "incrementalAnalyzedReused": [
    1,
    25
   ],
-  "heapAfterReviewMB": 41.4,
-  "rssMB": 146.5,
+  "heapAfterReviewMB": 38.9,
+  "rssMB": 150.2,
   "notes": 27
  },
  "currentWithParser": {
-  "processStartMs": 26.87,
-  "coldStartMs": 37.72,
-  "scriptLoadMs": 4.55,
-  "firstFileMs": 6.4,
-  "warmReviewMs": 39,
-  "incrementalOneFileMs": 0.95,
+  "processStartMs": 25.76,
+  "coldStartMs": 40.97,
+  "scriptLoadMs": 9.03,
+  "firstFileMs": 6.18,
+  "warmReviewMs": 38.97,
+  "incrementalOneFileMs": 1.35,
   "incrementalAnalyzedReused": [
    1,
    25
   ],
-  "heapAfterReviewMB": 44.8,
-  "rssMB": 144.7,
+  "heapAfterReviewMB": 30.4,
+  "rssMB": 156,
   "notes": 27
  }
 }
