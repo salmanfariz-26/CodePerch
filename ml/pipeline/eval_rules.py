@@ -1,7 +1,7 @@
 """Measure the static checks on real code, with ground truth where it exists.
 
 1. Python syntax check vs CPython's own parser (ast.parse):
-   - false positives: real files CPython accepts, but CodePerch calls broken;
+   - false positives: real files CPython accepts, but Snag calls broken;
    - recall: the same files with one realistic mistake injected (a dropped
      block colon, a dropped closing bracket, or an extra indent), kept only
      when CPython rejects the result; line accuracy compares error lines.

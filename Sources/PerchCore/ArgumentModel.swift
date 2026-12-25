@@ -26,7 +26,7 @@ enum SharedEngine {
 
   private static func load() throws -> JSValue {
     if let session { return session }
-    let bundle = Bundle.main.url(forResource: "CodePerch_PerchCore", withExtension: "bundle")
+    let bundle = Bundle.main.url(forResource: "Snag_PerchCore", withExtension: "bundle")
       .flatMap { Bundle(url: $0) } ?? Bundle.module
     guard let made = JSContext() else { throw CocoaError(.executableLoad) }
     for name in ["babel-parser", "pairs", "model", "structure", "project", "semantic", "engine"] {

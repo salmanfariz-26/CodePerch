@@ -1,6 +1,6 @@
 # Datasets
 
-CodePerch 3.3 learns from real bug fixes and real code. Nothing in this repository was trained on user code, and the app never collects any.
+Snag 3.3 learns from real bug fixes and real code. Nothing in this repository was trained on user code, and the app never collects any.
 
 ## Used
 

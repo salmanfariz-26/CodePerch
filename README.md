@@ -1,6 +1,6 @@
-# CodePerch
+# Snag
 
-[**Open CodePerch in your browser →**](https://salmanfariz-26.github.io/CodePerch/)
+[**Open Snag in your browser →**](https://salmanfariz-26.github.io/Snag/)
 
 Review saved code or paste a snippet. See the exact line, why it matters and what to try next. A small trained model and local checks run on your device without an account, API key, GPU or Ollama installation.
 
@@ -44,12 +44,12 @@ To run the web app locally, clone the repository and run `python3 -m http.server
 With Apple's Command Line Tools installed, run these commands in Terminal.
 
 ```sh
-git clone https://github.com/salmanfariz-26/CodePerch.git
-cd CodePerch
+git clone https://github.com/salmanfariz-26/Snag.git
+cd Snag
 ./Start.command
 ```
 
-This builds and opens an ad hoc signed app at `dist/CodePerch.app`. Later, open that bundle directly. If you need the Swift toolchain, run `xcode-select --install` first. Tested locally on an Apple silicon Mac. The app has no third-party Swift dependencies.
+This builds and opens an ad hoc signed app at `dist/Snag.app`. Later, open that bundle directly. If you need the Swift toolchain, run `xcode-select --install` first. Tested locally on an Apple silicon Mac. The app has no third-party Swift dependencies.
 
 1. Select **Try the sample cart**. The short TypeScript fixture contains an empty catch, a placeholder, a full sort for one item and an index key.
 2. Use the arrows to step through findings. Click **Open line** to jump to VS Code, or the folder icon to reveal the file in Finder. Copy or dismiss a note without editing your code.
@@ -70,7 +70,7 @@ In the sample cart, two items priced at 10 each should total 20. The code adds 1
 - The local scanner runs the same engine as the browser edition for JavaScript, TypeScript, Python and Java, in one JavaScriptCore context that keeps a per-file cache. The whole selected folder is reviewed together, so findings across files (imports, calls into other files, circular imports) appear here too. Swift and a few other languages use the patterns in [Review.swift](Sources/PerchCore/Review.swift). It can miss bugs and produce false positives. It cannot establish AI authorship.
 - The scanner skips hidden entries, symbolic links, several dependency and output directories, binary data, very long lines and some credential patterns. It does **not** implement Git ignore rules or guarantee secret detection. Select a narrow folder and check the preview.
 - Limit per scan: 12,000 visited entries, 400 source files, roughly 4 MB total and 128 KB per file. The UI reports when the project cap is reached. Only supported extensions are considered.
-- AI review sends a question and up to six numbered snippets, around 9 KB of source, to `127.0.0.1:11434/api/chat`. The app uses a fixed local model name and does not follow redirects. Your local Ollama configuration is under your control. No project history is persisted by CodePerch.
+- AI review sends a question and up to six numbered snippets, around 9 KB of source, to `127.0.0.1:11434/api/chat`. The app uses a fixed local model name and does not follow redirects. Your local Ollama configuration is under your control. No project history is persisted by Snag.
 - The model must cite a supplied file number and a matching substring on a supplied line. Mismatches and repeated notes on one line are dropped. Checking a quote verifies its location, not its reasoning. Results are discarded if the scanned source changes during inference.
 
 ### Excluding private material
@@ -88,9 +88,9 @@ fixtures/private
 ```sh
 swift build
 swift run PerchChecks
-swift run CodePerch --check-ui
+swift run Snag --check-ui
 # Optional, with local Ollama and qwen3:8b already installed
-swift run CodePerch --check-ai
+swift run Snag --check-ai
 ```
 
 Run the checks from the repository root with the original Demo folder. The local checks cover line numbers, Python, stubs, unnecessary sorting, exclusions, save detection, context bounds, quote validation, duplicate blocks and the shared engine (syntax errors, security, Java argument order, logic and complexity, checks across files and cache reuse). The UI check uses a temporary file and the demo. It exercises pause, refresh, compact notifications, dismissal and navigation. The AI check additionally submits the demo and a temporary Python example to local Ollama and checks that stale results are discarded. These checks render the review panel without testing every operating system permission or external editor integration.
@@ -102,8 +102,8 @@ Run the checks from the repository root with the original Demo folder. The local
 | [Review.swift](Sources/PerchCore/Review.swift) | Scan scope, Swift rules for other languages and duplicate detection |
 | [ArgumentModel.swift](Sources/PerchCore/ArgumentModel.swift) | Shared JavaScript engine in JavaScriptCore (loads `docs/engine.js`, `structure.js`, `project.js` and the model) |
 | [Intelligence.swift](Sources/PerchCore/Intelligence.swift) | Excerpt selection, Ollama requests and citation checks |
-| [Session.swift](Sources/CodePerch/Session.swift) | Watching, cancellation, state and navigation |
-| [Panel.swift](Sources/CodePerch/Panel.swift) | Compact strip, review cards and AI preview |
-| [Entry.swift](Sources/CodePerch/Entry.swift) | Floating panel and menu bar |
+| [Session.swift](Sources/Snag/Session.swift) | Watching, cancellation, state and navigation |
+| [Panel.swift](Sources/Snag/Panel.swift) | Compact strip, review cards and AI preview |
+| [Entry.swift](Sources/Snag/Entry.swift) | Floating panel and menu bar |
 
 Built as a student project by Salman Fariz A with AI-assisted development. The argument-order classifier is included. Optional Qwen3 weights are downloaded separately through Ollama.

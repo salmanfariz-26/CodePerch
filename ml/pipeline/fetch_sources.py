@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw"
 CACHE = RAW / "files"
 INDEX = RAW / "index.jsonl"
-USER_AGENT = "codeperch-dataset-builder"
+USER_AGENT = "snag-dataset-builder"
 SEED = 33
 PER_PROJECT = 8  # cap so a few huge projects cannot dominate the corpus
 # python.org builds of Python ship without a CA store; use the OS bundle when present.

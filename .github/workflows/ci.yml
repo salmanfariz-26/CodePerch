@@ -68,4 +68,4 @@ jobs:
       - name: Scanner, shared engine in JavaScriptCore, feedback
         run: swift run PerchChecks
       - name: Interface checks
-        run: swift run CodePerch --check-ui
+        run: swift run Snag --check-ui

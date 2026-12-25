@@ -120,7 +120,7 @@ struct PerchView: View {
   private var header: some View {
     HStack(spacing: 10) {
       Mark()
-      Text("CodePerch").font(.system(size: 17, weight: .bold, design: .rounded)).tracking(-0.35)
+      Text("Snag").font(.system(size: 17, weight: .bold, design: .rounded)).tracking(-0.35)
       Spacer()
       if s.folder != nil {
         icon("rectangle.compress.vertical", "Collapse while coding", s.toggleCompact)
@@ -139,7 +139,7 @@ struct PerchView: View {
           Button("Stop reviewing") { s.stop() }
         }
         Divider()
-        Button("Quit CodePerch") { NSApp.terminate(nil) }
+        Button("Quit Snag") { NSApp.terminate(nil) }
       } label: {
         Image(systemName: "ellipsis.circle").foregroundStyle(Color.fog)
       }

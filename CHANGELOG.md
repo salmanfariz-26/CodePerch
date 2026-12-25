@@ -2,6 +2,8 @@
 
 ## 3.8.2
 
+**Renamed from CodePerch to Snag.** The site moves to https://salmanfariz-26.github.io/Snag/ and the Mac app to Snag.app. Saved feedback in the browser is kept; the Mac app's saved preferences start fresh because its bundle identifier changed.
+
 Three detection fixes. Each has a regression test that fails on 3.8.1.
 
 - **Constant HTML before a closing brace.** `if (el) { el.innerHTML = "<b>x</b>"; }` was reported as "HTML built from a variable" because the line didn't end right after the string. A fixed string followed only by `;`, `}` or `)` is now treated as constant; a variable or a built string is still reported.
@@ -82,7 +84,7 @@ Facts about each file's exported functions (async, returns a value, always throw
 - **Promises kept in variables.** A data-flow pass now follows each local variable through assignments, branches, loops, `try` and closures. `const result = check(); if (result)` is reported, through aliases and for imported functions too. Awaited, overwritten or ambiguous values (`c ? check() : null`) are not. A declared `Promise<T>` return type counts without `async`; `.catch()` and `.finally()` count only on a known Promise, since schema libraries have their own `catch`.
 - **Dismissals belong to their workspace.** In the browser, hiding one finding is stored with the workspace id, so another project or another paste with the same code still shows it. Dismissals of pasted code and selected files are never saved. Older dismissals had no workspace and are not carried over. Rule rankings from feedback stay global, as before. The Mac app already kept dismissals per folder in memory.
 - **Values along each path** (from the same pass): a variable used before anything assigns it, a property read from a value that is null or undefined on every path (also inside `if (x === null)`), and comparisons that fold to a constant (`60 * 60 === 3601`, or `mode === 'b'` inside `if (mode === 'a')`). Restating an earlier check (`else if (x === 37)` after `if (x !== 37)`) and comparing two named constants are left alone. A check for results that are null only sometimes was tried and left out: most such reads in real code were guarded in ways the analysis doesn't follow.
-- The new comparison check found a leftover variable in CodePerch's own `project.js` (`let d = 0` tested with `d < 0`), now removed.
+- The new comparison check found a leftover variable in Snag's own `project.js` (`let d = 0` tested with `d < 0`), now removed.
 
 ### How it was measured
 

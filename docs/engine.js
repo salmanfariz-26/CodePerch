@@ -1,4 +1,4 @@
-// CodePerch review engine v3.3. Shared by the web worker, the Node checks and
+// Snag review engine v3.3. Shared by the web worker, the Node checks and
 // JavaScriptCore on macOS. Source text is data: it is parsed and scanned,
 // never executed. Each finding carries a certainty:
 //   confirmed - the language itself rejects this, or the result is certain

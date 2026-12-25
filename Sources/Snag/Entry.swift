@@ -42,7 +42,7 @@ final class FloatingPanel: NSPanel {
     panel.isMovableByWindowBackground = true
     panel.level = .floating
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    panel.title = "CodePerch"
+    panel.title = "Snag"
     let host = NSHostingView(rootView: PerchView(s: state))
     host.sizingOptions = []
     panel.contentView = host
@@ -65,8 +65,8 @@ final class FloatingPanel: NSPanel {
       bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
       bar.button?.image = NSImage(
         systemSymbolName: "chevron.left.forwardslash.chevron.right",
-        accessibilityDescription: "CodePerch")
-      bar.button?.toolTip = "CodePerch · Show or hide review"
+        accessibilityDescription: "Snag")
+      bar.button?.toolTip = "Snag · Show or hide review"
       bar.button?.target = self
       bar.button?.action = #selector(toggle)
       let main = NSMenu()
@@ -75,7 +75,7 @@ final class FloatingPanel: NSPanel {
       main.addItem(top)
       top.submenu = appMenu
       appMenu.addItem(
-        withTitle: "Quit CodePerch", action: #selector(NSApplication.terminate(_:)),
+        withTitle: "Quit Snag", action: #selector(NSApplication.terminate(_:)),
         keyEquivalent: "q")
       let edit = NSMenu(title: "Edit")
       let editItem = NSMenuItem()

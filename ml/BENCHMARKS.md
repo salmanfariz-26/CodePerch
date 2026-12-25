@@ -177,11 +177,11 @@ No method pushed a pinned finding (confirmed or high severity) out of the top 8:
 
 The new checks in `docs/semantic.js` were compared with two references that are never shipped: the TypeScript 5.9.3 compiler (strict, `noImplicitReturns`, `allowUnreachableCode: false`, one program per package) and Python's own `ast`. Files: 466 TypeScript files (108,528 lines) from 16 packages installed in a local project, and 2,581 real Python files (1.39 million lines) from the corpus. Results in `ml/results/semantic.json` and `semantic_py.json`.
 
-**Syntax.** No false syntax errors: @babel/parser and the compiler agreed on all 466 clean files (0 errors from either). On 200 syntax errors injected into real files and confirmed by the compiler, CodePerch found all 200, 181 of them (90.5%) within one line of the compiler's position.
+**Syntax.** No false syntax errors: @babel/parser and the compiler agreed on all 466 clean files (0 errors from either). On 200 syntax errors injected into real files and confirmed by the compiler, Snag found all 200, 181 of them (90.5%) within one line of the compiler's position.
 
 **Clean code, against the compiler.** Findings on unchanged files, compared line by line with the matching compiler diagnostics (7027 unreachable, 7030 not all paths return, 2367 and 2678 no overlap, 2801 and 1345 Promise and void checks):
 
-| Check | Both | CodePerch only | Compiler only |
+| Check | Both | Snag only | Compiler only |
 | --- | --- | --- | --- |
 | Unreachable code | 1 | 0 | 0 |
 | Missing return | 0 | 0 | 1 |
@@ -189,7 +189,7 @@ The new checks in `docs/semantic.js` were compared with two references that are 
 | Promise misuse | 0 | 0 | 0 |
 | Result of a function that returns nothing | 0 | 0 | 0 |
 
-The first version reported 21 missing returns the compiler didn't. Reading them gave two bugs and three intended shapes: a try with `finally` and no `catch` was treated as completing even when its block always returned, callbacks with early `return f()` exits are used for their effects, search loops at the end of a function mean "not found", a final `assertNever(x)` never returns, and in TypeScript a switch with no default whose cases all return is exhaustive over a union type. Fixing and excluding these removed all 21. The remaining compiler-only case is a function whose declared return type includes `undefined`, which the compiler still flags and CodePerch accepts. The same comparison including the author's own TypeScript projects (654 files, 127,629 lines; counts only, no code or paths kept) gave the same table.
+The first version reported 21 missing returns the compiler didn't. Reading them gave two bugs and three intended shapes: a try with `finally` and no `catch` was treated as completing even when its block always returned, callbacks with early `return f()` exits are used for their effects, search loops at the end of a function mean "not found", a final `assertNever(x)` never returns, and in TypeScript a switch with no default whose cases all return is exhaustive over a union type. Fixing and excluding these removed all 21. The remaining compiler-only case is a function whose declared return type includes `undefined`, which the compiler still flags and Snag accepts. The same comparison including the author's own TypeScript projects (654 files, 127,629 lines; counts only, no code or paths kept) gave the same table.
 
 **Injected mistakes.** Each is placed in a real file. For the first two, a mutation counts only if the compiler then reports it on that line; the last two have no compiler check, so they are built so that the mistake is certain.
 
@@ -201,9 +201,9 @@ The first version reported 21 missing returns the compiler didn't. Reading them 
 | All value returns of a local function emptied, result used (void result) | 115 | 101 | 87.8% |
 | Python: statement after return, raise, continue or break (`ast` confirmed) | 300 | 300 | 100% |
 
-All 23 missed returns, read one by one (some functions were picked more than once), are in the shapes excluded above: callbacks with an early `return f()` (15 cases in two files) and functions that end in a loop once the last return is removed (8, in two functions). Excluding the end-of-function loop cost 6 points of recall (88.1% without it) and saved 2 false alarms on clean code, measured before the switch exclusion was added. All 21 missed dead stores are variables that a closure reads later, which CodePerch treats as a possible read at any time. For void results, CodePerch reported the emptied function in all 115 files, but in 14 not at the call the test expected; why is not yet explained (a reduced copy of one of those files reports both calls).
+All 23 missed returns, read one by one (some functions were picked more than once), are in the shapes excluded above: callbacks with an early `return f()` (15 cases in two files) and functions that end in a loop once the last return is removed (8, in two functions). Excluding the end-of-function loop cost 6 points of recall (88.1% without it) and saved 2 false alarms on clean code, measured before the switch exclusion was added. All 21 missed dead stores are variables that a closure reads later, which Snag treats as a possible read at any time. For void results, Snag reported the emptied function in all 115 files, but in 14 not at the call the test expected; why is not yet explained (a reduced copy of one of those files reports both calls).
 
-**Python against `ast`.** 34 unreachable statements on clean files agree with `ast`, 0 are CodePerch only, and 8 are `ast` only: 2 are a lone `pass` after a `raise` (skipped on purpose), 3 are string literals after a `return` (the engine masks strings, so it never sees them; they hold commented-out text), and 3 are not yet explained.
+**Python against `ast`.** 34 unreachable statements on clean files agree with `ast`, 0 are Snag only, and 8 are `ast` only: 2 are a lone `pass` after a `raise` (skipped on purpose), 3 are string literals after a `return` (the engine masks strings, so it never sees them; they hold commented-out text), and 3 are not yet explained.
 
 **Real JavaScript, read by hand.** The JS checks were run on 11,283 JavaScript files (1.31 million lines) in the same local `node_modules` and every finding was read. Missing returns are not checked in plain JavaScript: an early version gave 1,385 there, mostly intended `undefined`. Generators were excluded from the void-result check (7 false alarms), and `var r = void 0` stopped counting as a dead store. What remains: 17 unreachable statements (the 9 read in detail are correct: 8 copies of one bundled scheduler with code after a labelled break, and a switch whose every case returns or throws), 4 constant comparisons (correct: a template file compares a placeholder constant that the build replaces) and 1 Promise used as a condition (`!pathExists(...)` without `await` in a bundled test-runner chunk, a real bug).
 
@@ -223,7 +223,7 @@ On the 1.31 million lines of real JavaScript the new checks report 32 constant c
 
 **Cost.** On a fixed input of 74 files (25,560 lines: zod and mongodb TypeScript plus the repository's JavaScript), a full warm review went from 401 to 416 ms (v3.7) to 460 to 470 ms with the data-flow pass, three runs each.
 
-**Gaps.** No type inference: a Promise is recognised only from `async` on a function CodePerch can see, and values only from `const` declarations with a literal. Methods are matched only through `this.` in the same class. Imported facts work for named exports of functions, not for class methods or re-exported objects. The checks are compared with a compiler, not with real bug reports, so their value on real mistakes is not measured yet.
+**Gaps.** No type inference: a Promise is recognised only from `async` on a function Snag can see, and values only from `const` declarations with a literal. Methods are matched only through `this.` in the same class. Imported facts work for named exports of functions, not for class methods or re-exported objects. The checks are compared with a compiler, not with real bug reports, so their value on real mistakes is not measured yet.
 
 ## Speed and size
 
