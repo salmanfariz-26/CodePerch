@@ -60,7 +60,11 @@ jobs:
 
   macos:
     name: macOS build and checks
-    runs-on: macos-latest
+    # macos-latest (the macOS 26 image) often had no free runner, and GitHub cancelled the
+    # queued job after 15 minutes. macos-15 is also Apple silicon, which the interface check
+    # needs: it draws the panel with Metal, and the Intel image has no GPU.
+    runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - run: swift --version
