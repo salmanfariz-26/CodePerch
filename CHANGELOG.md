@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.8.2
+
+Three detection fixes. Each has a regression test that fails on 3.8.1.
+
+- **Constant HTML before a closing brace.** `if (el) { el.innerHTML = "<b>x</b>"; }` was reported as "HTML built from a variable" because the line didn't end right after the string. A fixed string followed only by `;`, `}` or `)` is now treated as constant; a variable or a built string is still reported.
+- **"Not equal" conditions need two literals.** `x != a or x != b` is false when `a`, `b` and `x` are equal, so it is now reported only for two different literal values (`x != "a" or x != "b"`, `x !== 1 || x !== 2`), as the matching "always false" rule already did. On real code this removes a false alarm on `null != r[Symbol.iterator] || null != r["@@iterator"]`. Names that start with Q are no longer mistaken for masked strings.
+- **typeof is not the value.** `typeof x === 'number' && x === 0` was reported as always false, with a suggestion that changed its meaning. The first operand after `typeof` is now skipped. On real code this removes 2 false alarms.
+- **Suggestions for these conditions are built correctly.** The fix for `x != "a" or x != "b"` was built at the wrong place (the spaces inside a masked string were read as the spaces around `or`) and was then rejected by the syntax check, so no suggestion appeared. It now suggests `x != "a" and x != "b"`. When another `and`/`or`/`&&`/`||` shares the line, the finding has no suggestion, because swapping one connective would change precedence.
+
+On 4,263 real files the only change is the 3 false alarms removed; every suggestion still passes the suggestion audit (831 shown, 0 problems).
+
 ## 3.8.1 (stabilization)
 
 - **NaN comparisons use the syntax tree.** `return x + y === NaN` suggested `return x + Number.isNaN(y)`, because the operand was found with a pattern. The check now runs on the syntax tree and wraps the whole other operand: `return Number.isNaN(x + y)`, also for reversed comparisons, `!=`/`!==`, negation, calls and nested expressions, and only when `NaN` is the global. Without a tree (parser not loaded) the finding is still shown, with no suggestion. Tests run each corrected fixture on inputs that are and aren't NaN.
